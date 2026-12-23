@@ -1,0 +1,3 @@
+truck,volume_m3,lot,critical,target_cement,target_sand,target_aggregate,target_water,target_admixture,actual_cement,actual_sand,actual_aggregate,actual_water,actual_admixture
+MH12-CD-2201,6,LOT-C18,false,2160,4380,6720,960,21.6,2158,4391,6712,962,21.6
+MH12-CD-2202,6,LOT-C18,true,2160,4380,6720,960,21.6,2100,4378,6725,995,21.7

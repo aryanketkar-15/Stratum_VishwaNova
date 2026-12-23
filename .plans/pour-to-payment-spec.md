@@ -118,3 +118,9 @@ The 4 comparison trucks need their own samples, so the demo PO uses "every truck
 - [SyvaSoft RMC ERP](https://www.syvasoft.com/industries/ready-mix-concrete)
 - [RERA defect liability explainer](https://housing.com/news/what-is-builder-warranty-under-rera)
 - Internal: `docs/The Pour to Payment Trust.md`
+
+## 10. Build status (2026-12-23)
+Built and tested; see `README.md`. Choices that differ from the sections above:
+- psycopg with plain SQL instead of an ORM. Cube results, disputes and samples are events, not separate tables.
+- No LLM wording: the fixed evidence text cannot invent a fault and needs no API key.
+- Batch-slip photo reading (stretch) not built. CSV import and API only.
