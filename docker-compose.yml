@@ -1,0 +1,8 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: pour
+      POSTGRES_PASSWORD: pour-local-only
+      POSTGRES_DB: pour
+    ports: ["127.0.0.1:5433:5432"]
