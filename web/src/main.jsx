@@ -1,11 +1,17 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { api, session } from './api'
+import '@fontsource/dm-sans/latin-500.css'
+import '@fontsource/dm-sans/latin-700.css'
+import { Scene } from './Journey'
 import './styles.css'
 
 // split so phones do not download the dashboard, and the reverse
 const Dashboard = lazy(() => import('./Dashboard'))
 const Phone = lazy(() => import('./Phone'))
+
+// an unpoured floor for the sign-in drawing
+const EMPTY_BAYS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map((bay) => ({ bay, tone: 'grey' }))
 
 function Login({ done }) {
   const [form, setForm] = useState({ username: '', password: '' })
@@ -18,9 +24,13 @@ function Login({ done }) {
     catch (err) { setError(err.status ? err.message : 'No connection to the server') }
   }
   return (
-    <main className="phone">
-      <h1>Pour-to-Payment</h1>
+    <main className="signin">
+      <div className="art">
+        <p>Every truck, from plant to payment.</p>
+        <Scene phase={2} bays={EMPTY_BAYS} />
+      </div>
       <form onSubmit={submit}>
+        <h1>Stratum</h1>
         <label>Username<input autoComplete="username" autoCapitalize="none" required value={form.username} onChange={set('username')} /></label>
         <label>Password<input type="password" autoComplete="current-password" required value={form.password} onChange={set('password')} /></label>
         {error && <p className="error" role="alert">{error}</p>}

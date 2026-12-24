@@ -4,7 +4,7 @@ databases:
     plan: free
 services:
   - type: web
-    name: pour-to-payment
+    name: stratum
     runtime: docker
     plan: free
     healthCheckPath: /api/health

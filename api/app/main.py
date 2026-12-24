@@ -1,6 +1,7 @@
 """HTTP API, live updates and static files."""
 import asyncio
 import csv
+import html
 import io
 import json
 import logging
@@ -15,7 +16,7 @@ from typing import Literal
 
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from . import auth, db, demo, ledger, logic, notify
@@ -59,7 +60,7 @@ async def lifespan(_app):
     stop.set()
 
 
-app = FastAPI(title="Pour-to-Payment", lifespan=lifespan,
+app = FastAPI(title="Stratum", lifespan=lifespan,
               docs_url="/docs" if auth.DEMO_MODE else None, redoc_url=None,
               openapi_url="/openapi.json" if auth.DEMO_MODE else None)
 
@@ -551,7 +552,7 @@ def tally(user=Depends(require("builder", "accounts"))):
             for tag, text in (("LEDGERNAME", name), ("ISDEEMEDPOSITIVE", positive), ("AMOUNT", amount)):
                 ET.SubElement(entry, tag).text = text
     return Response(ET.tostring(envelope, encoding="utf-8"), media_type="application/xml",
-                    headers={"Content-Disposition": "attachment; filename=pour-to-payment-tally.xml"})
+                    headers={"Content-Disposition": "attachment; filename=stratum-tally.xml"})
 
 
 @app.post("/api/telegram/link-code")
@@ -597,8 +598,15 @@ DIST = (Path(__file__).resolve().parents[2] / "web" / "dist").resolve()
 
 
 @app.get("/{path:path}", include_in_schema=False)
-def web(path: str):
+def web(path: str, request: Request):
     if path.startswith("api/") or not DIST.is_dir():
         raise HTTPException(404, "Not found")
     file = (DIST / path).resolve()
-    return FileResponse(file if file.is_relative_to(DIST) and file.is_file() else DIST / "index.html")
+    if not (file.is_relative_to(DIST) and file.is_file()):
+        file = DIST / "index.html"
+    # hashed assets never change; everything else must be revalidated or updates stay invisible
+    cache = "public, max-age=31536000, immutable" if file.parent.name == "assets" else "no-cache"
+    if file.name == "index.html":  # link previews need absolute URLs; the address is only known here
+        origin = html.escape(str(request.base_url).rstrip("/"), quote=True)
+        return HTMLResponse(file.read_text(encoding="utf-8").replace("__ORIGIN__", origin), headers={"Cache-Control": cache})
+    return FileResponse(file, headers={"Cache-Control": cache})

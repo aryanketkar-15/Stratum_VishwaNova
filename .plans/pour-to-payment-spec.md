@@ -1,4 +1,4 @@
-# Pour-to-Payment: product and build spec
+# Stratum: product and build spec
 
 Written 2026-12-23 from a team interview and desk research. Replaces the earlier build plan where they differ.
 **(default)** marks a choice made by Claude that the team has not confirmed.

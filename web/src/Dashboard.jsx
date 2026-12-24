@@ -1,28 +1,22 @@
-import QRCode from 'qrcode'
 import { useEffect, useState } from 'react'
 import { api, clock, rupees, STATUS, useLive } from './api'
+import { ConfirmButton, Modal } from './Dialog'
+import Journey from './Journey'
+import { Alerts, Disputes, Labels, Orders, Payments, Settings, Suppliers, Trucks } from './Pages'
+import { Badge, ErrorText, Totals, useAction } from './ui'
 
-const Badge = ({ status }) => <span className={`badge ${STATUS[status][1]}`}>{STATUS[status][0]}</span>
+const Skeleton = ({ label }) => (
+  <div aria-busy="true" role="status">
+    <span className="sr-only">{label}</span>
+    {[1, 2, 3].map((n) => <div key={n} className="skeleton" />)}
+  </div>
+)
 
-// run an action, show its error instead of losing it
-function useAction(after) {
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const run = async (fn) => {
-    setBusy(true); setError('')
-    try { await fn(); await after?.() } catch (e) { setError(e.message || 'No connection') }
-    setBusy(false)
-  }
-  return { error, busy, run }
-}
-
-const ErrorText = ({ text }) => text ? <p className="error" role="alert">{text}</p> : null
-
-function Table({ head, rows, empty }) {
-  if (!rows.length) return <p className="muted">{empty}</p>
+function Table({ head, rows, empty, action }) {
+  if (!rows.length) return <div><p className="muted">{empty}</p>{action}</div>
   return (
     <div className="scroll"><table>
-      <thead><tr>{head.map((h) => <th key={h}>{h}</th>)}</tr></thead>
+      <thead><tr>{head.map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
       <tbody>{rows}</tbody>
     </table></div>
   )
@@ -32,54 +26,44 @@ const timeCell = (l) => l.risk
   ? <span className={`badge ${l.risk === 'over' ? 'red' : l.risk === 'soon' ? 'amber' : 'grey'}`}>{l.age_min} / {l.po.time_limit_min} min</span>
   : `${l.age_min} min`
 
-function Loads({ loads, open, money }) {
-  return <Table empty="No trucks yet." head={['Truck', 'Load', 'Plant', 'Bay', 'Mixed to pour', 'Status', ...(money ? ['Amount'] : [])]}
-    rows={[...loads].reverse().map((l) => (
-      <tr key={l.id}>
-        <td><button className="link" onClick={() => open(l.id)}>{l.truck}</button></td>
-        <td>{l.id}</td><td>{l.plant}</td><td>{l.bay || '-'}</td><td>{timeCell(l)}</td><td><Badge status={l.status} /></td>
-        {money && <td>{rupees(l.amount.total)}{l.over_po && <span className="badge amber">over order</span>}</td>}
-      </tr>
-    ))} />
+// the one thing that needs a person now, with the way to act on it
+function Attention({ loads, open }) {
+  const by = (...statuses) => loads.find((l) => statuses.includes(l.status))
+  const failed = by('review'), held = by('held'), late = loads.find((l) => l.risk === 'over'), weak = by('retest', 'warning'), waiting = by('arrived')
+  const [load, text, tone] =
+    failed ? [failed, `${failed.truck} failed its 28-day test. Confirm or release the hold.`, 'red']
+      : late ? [late, `${late.truck} is ${late.age_min} min old, past the ${late.po.time_limit_min} min limit.`, 'red']
+        : weak ? [weak, `${weak.truck} has a weak or unclear cube result.`, 'amber']
+          : held ? [held, `Payment for ${held.truck} is on hold.`, 'red']
+            : waiting ? [waiting, `${waiting.truck} is waiting at the gate.`, 'blue'] : []
+  if (!load) return <p className="attention green">Nothing needs you right now.</p>
+  return <div className={`attention ${tone}`}><p>{text}</p><button onClick={() => open(load.id)}>Open truck record</button></div>
 }
 
-function Totals({ totals }) {
-  return (
-    <div className="totals">
-      {[['Safe to pay', totals.payable, 'green'], ['Held', totals.held, 'red'], ['Waiting for test', totals.pending, 'blue']].map(([label, v, c]) => (
-        <div key={label} className={`card ${c}`}><div>{label}</div><strong>{rupees(v)}</strong></div>
-      ))}
-    </div>
-  )
-}
-
-function PourMap({ state, open }) {
+function PourMap({ state, open, go }) {
   // one map per floor: default to the floor of the newest truck
   const projects = [...new Set(state.loads.map((l) => l.po.project))]
   const [chosen, setChosen] = useState('')
   const project = projects.includes(chosen) ? chosen : projects.at(-1)
-  const worst = (bay) => state.loads.filter((l) => l.bay === bay && l.po.project === project).sort((a, b) => STATUS[b.status][2] - STATUS[a.status][2])
+  const here = state.loads.filter((l) => l.po.project === project)
+  const bays = state.bays.map((bay) => {
+    const [top, ...rest] = here.filter((l) => l.bay === bay).sort((a, b) => STATUS[b.status][2] - STATUS[a.status][2])
+    return { bay, load: top, more: rest.length, tone: top ? STATUS[top.status][1] : 'grey' }
+  })
   const coming = state.loads.filter((l) => !l.check && !l.rejected)
   return (
     <>
+      <Attention loads={state.loads} open={open} />
       {state.totals && <Totals totals={state.totals} />}
-      <section className="card">
-        <h2>{project || 'Pour zones'}</h2>
-        {projects.length > 1 && <label>Floor<select value={project} onChange={(e) => setChosen(e.target.value)}>{projects.map((p) => <option key={p}>{p}</option>)}</select></label>}
-        <div className="map">
-          {state.bays.map((bay) => {
-            const here = worst(bay), top = here[0]
-            return (
-              <button key={bay} className={`bay ${top ? STATUS[top.status][1] : 'grey'}`} disabled={!top} onClick={() => open(top.id)}>
-                <strong>{bay}</strong>
-                <span>{top ? STATUS[top.status][0] : 'Not poured'}</span>
-                <small>{top ? `${top.truck}${here.length > 1 ? ` +${here.length - 1} more` : ''}` : ''}</small>
-              </button>
-            )
-          })}
-        </div>
+      <h2>{project || 'Pour zones'}</h2>
+      {projects.length > 1 && <label>Floor<select value={project} onChange={(e) => setChosen(e.target.value)}>{projects.map((p) => <option key={p}>{p}</option>)}</select></label>}
+      <Journey bays={bays} loads={here} totals={state.totals} open={open} />
+      <section className="card"><h2>Trucks not yet poured</h2>
+        {coming.length
+          ? <ul className="coming">{coming.map((l) => <li key={l.id}><button className="link code" onClick={() => open(l.id)}>{l.truck}</button><span>{l.age_min} of {l.po.time_limit_min} min{l.risk === 'over' ? ', overdue' : l.risk === 'soon' ? ', due soon' : ''}</span><Badge status={l.status} /></li>)}</ul>
+          : <p className="muted">Every truck has been checked at site.</p>}
+        <button onClick={() => go('trucks')}>See all trucks</button>
       </section>
-      <section className="card"><h2>Trucks not yet poured</h2><Loads loads={coming} open={open} /></section>
     </>
   )
 }
@@ -88,7 +72,7 @@ function Chart({ forensics }) {
   const max = Math.max(forensics.fck, ...forensics.cohort.map((c) => c.avg)) * 1.1
   return (
     <figure>
-      <div className="chart">
+      <div className="chart" role="img" aria-label={`Strength in MPa, target ${forensics.fck}: ${forensics.cohort.map((c) => `truck ${c.truck}, ${c.avg}`).join('; ')}`}>
         <div className="target" style={{ bottom: `${(forensics.fck / max) * 100}%` }}><span>target {forensics.fck}</span></div>
         {forensics.cohort.map((c) => (
           <div key={c.id} className="bar">
@@ -97,7 +81,7 @@ function Chart({ forensics }) {
           </div>
         ))}
       </div>
-      <div className="labels">{forensics.cohort.map((c) => <span key={c.id}>{c.truck.slice(-4)}</span>)}</div>
+      <div className="labels" aria-hidden="true">{forensics.cohort.map((c) => <span key={c.id}>{c.truck.slice(-4)}</span>)}</div>
       <figcaption>28-day strength (MPa) against comparable trucks</figcaption>
     </figure>
   )
@@ -124,12 +108,6 @@ function Drawer({ id, role, version, close, refresh }) {
   const fetchLoad = () => api(`/loads/${id}`).then((l) => { setLoad(l); setLoadError('') }).catch((e) => setLoadError(e.message))
   const { error, busy, run } = useAction(async () => { setNote(''); await fetchLoad(); await refresh() })
   useEffect(() => { fetchLoad() }, [id, version])
-  useEffect(() => {
-    const esc = (e) => e.key === 'Escape' && close()
-    window.addEventListener('keydown', esc)
-    return () => window.removeEventListener('keydown', esc)
-  }, [])
-
   const act = (type, data) => run(() => api(`/loads/${id}/events`, { method: 'POST', body: { type, data } }))
   const decider = role === 'qa' || role === 'builder'
   const canConfirm = load && decider && ['review', 'held'].includes(load.status) && !load.confirmed && !load.resolution
@@ -137,13 +115,13 @@ function Drawer({ id, role, version, close, refresh }) {
   const canReply = load && role === 'plant' && ['review', 'held'].includes(load.status)
 
   return (
-    <aside className="drawer" role="dialog" aria-label="Truck record">
-      <button className="close" onClick={close}>Close</button>
+    <Modal className="drawer" aria-label="Truck record" onClose={close}>
+      <button className="close" onClick={(e) => e.currentTarget.closest('dialog').close()}>Close</button>
       <ErrorText text={loadError} />
-      {!load ? <p>Loading...</p> : (
+      {!load ? !loadError && <Skeleton label="Loading truck record" /> : (
         <>
-          <h2>{load.truck} <Badge status={load.status} /></h2>
-          <p className="muted">{load.id} · {load.plant} · {load.grade} · {load.volume_m3} m³ · lot {load.lot}{load.bay && ` · bay ${load.bay}`}</p>
+          <h2><span className="code">{load.truck}</span> <Badge status={load.status} /></h2>
+          <p className="muted"><span className="code">{load.id}</span> · {load.plant} · {load.grade} · {load.volume_m3} m³ · lot {load.lot}{load.bay && ` · bay ${load.bay}`}</p>
           {load.amount && <p><strong>{rupees(load.amount.total)}</strong> <span className="muted">concrete {rupees(load.amount.concrete)}, pump {rupees(load.amount.pump)}, waiting {rupees(load.amount.waiting)}</span></p>}
 
           {load.forensics && (
@@ -163,11 +141,12 @@ function Drawer({ id, role, version, close, refresh }) {
           {(canConfirm || canResolve || canReply) && (
             <section className="card">
               <h3>{canReply ? 'Reply with evidence' : 'Decide'}</h3>
-              <label>Note<textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="At least 3 characters" /></label>
+              <label>Note<textarea value={note} onChange={(e) => setNote(e.target.value)} aria-describedby="note-help" /></label>
+              <p id="note-help" className="muted">Write at least 3 characters to enable the buttons.</p>
               <div className="actions">
                 {canReply && <button disabled={busy || note.trim().length < 3} onClick={() => act('plant_reply', { note })}>Send reply</button>}
-                {canConfirm && <button className="danger" disabled={busy || note.trim().length < 3} onClick={() => act('confirm_hold', { note })}>Confirm hold</button>}
-                {canResolve && <button className="primary" disabled={busy || note.trim().length < 3} onClick={() => act('resolve', { release: true, note })}>Release payment</button>}
+                {canConfirm && <ConfirmButton className="danger" disabled={busy || note.trim().length < 3} question={`Hold ${rupees(load.amount.total)} for truck ${load.truck}?`} yes="Confirm hold" onConfirm={() => act('confirm_hold', { note })}>Confirm hold</ConfirmButton>}
+                {canResolve && <ConfirmButton className="primary" disabled={busy || note.trim().length < 3} question={`Release ${rupees(load.amount.total)} for truck ${load.truck}? This closes the dispute.`} yes="Release payment" onConfirm={() => act('resolve', { release: true, note })}>Release payment</ConfirmButton>}
                 {canResolve && load.confirmed && <button disabled={busy || note.trim().length < 3} onClick={() => act('resolve', { release: false, note })}>Close, keep held</button>}
               </div>
               <ErrorText text={error} />
@@ -196,187 +175,7 @@ function Drawer({ id, role, version, close, refresh }) {
           </section>
         </>
       )}
-    </aside>
-  )
-}
-
-function Payments({ state, open, role }) {
-  const { error, busy, run } = useAction()
-  const download = () => run(async () => {
-    const url = URL.createObjectURL(await api('/tally.xml', { raw: true }))
-    Object.assign(document.createElement('a'), { href: url, download: 'pour-to-payment-tally.xml' }).click()
-    URL.revokeObjectURL(url)
-  })
-  return (
-    <>
-      <Totals totals={state.totals} />
-      <section className="card">
-        <h2>Bill by truck</h2>
-        {['builder', 'accounts'].includes(role) && <button className="primary" disabled={busy} onClick={download}>Export safe payments to Tally</button>}
-        <ErrorText text={error} />
-        <Table empty="Nothing delivered yet." head={['Truck', 'Load', 'Status', 'Safe to pay', 'Held', 'Waiting']}
-          rows={state.loads.filter((l) => l.check).map((l) => (
-            <tr key={l.id}>
-              <td><button className="link" onClick={() => open(l.id)}>{l.truck}</button></td><td>{l.id}</td><td><Badge status={l.status} /></td>
-              <td>{rupees(l.split.payable)}</td><td>{rupees(l.split.held)}</td><td>{rupees(l.split.pending)}</td>
-            </tr>
-          ))} />
-      </section>
-    </>
-  )
-}
-
-function Disputes({ state, open }) {
-  const list = state.loads.filter((l) => ['review', 'held', 'retest', 'warning'].includes(l.status) || l.resolution || l.over_po)
-  return (
-    <section className="card">
-      <h2>Disputes and warnings</h2>
-      <Table empty="No disputes. Every tested load passed." head={['Truck', 'Bay', 'Status', 'Plant reply', 'Outcome']}
-        rows={list.map((l) => (
-          <tr key={l.id}>
-            <td><button className="link" onClick={() => open(l.id)}>{l.truck}</button></td><td>{l.bay || '-'}</td><td><Badge status={l.status} /></td>
-            <td>{l.replies.at(-1) || '-'}</td><td>{l.resolution ? l.resolution.note : l.over_po ? 'Over ordered volume' : 'Open'}</td>
-          </tr>
-        ))} />
-    </section>
-  )
-}
-
-function Suppliers({ rows }) {
-  return (
-    <section className="card">
-      <h2>Supplier scorecard</h2>
-      <Table empty="No deliveries yet." head={['Plant', 'Loads', 'Samples tested', 'Pass rate', 'Average gate wait', 'Late loads', 'Held']}
-        rows={rows.map((r) => (
-          <tr key={r.plant}>
-            <td>{r.plant}</td><td>{r.loads}</td><td>{r.tested}</td><td>{r.pass_rate == null ? '-' : `${r.pass_rate}%`}</td>
-            <td>{r.avg_wait_min == null ? '-' : `${r.avg_wait_min} min`}</td><td>{r.late}</td><td>{r.held}</td>
-          </tr>
-        ))} />
-    </section>
-  )
-}
-
-// [field, label, type, multiplier to stored unit]
-const PO_FIELDS = [
-  ['plant', 'Plant', 'text'], ['project', 'Project and floor', 'text'], ['grade', 'Grade', 'text'], ['fck', 'Target strength (MPa)', 'number'],
-  ['rate_paise', 'Rate per m³ (₹)', 'number', 100], ['pump_rate_paise', 'Pump rate per hour (₹)', 'number', 100],
-  ['wait_free_min', 'Free waiting (min)', 'number'], ['wait_rate_paise_per_hr', 'Waiting rate per hour (₹)', 'number', 100],
-  ['time_limit_min', 'Time limit, mixing to pour (min)', 'number'], ['slump_min', 'Slump minimum (mm)', 'number'], ['slump_max', 'Slump maximum (mm)', 'number'],
-  ['advance_pct', 'Advance at delivery (%)', 'number'], ['early_frac', '7-day warning below this fraction of target', 'number'], ['ordered_m3', 'Ordered volume (m³)', 'number'],
-]
-const PO_DEFAULT = { plant: '', project: '', grade: 'M30', fck: 30, rate_paise: 520000, pump_rate_paise: 150000, wait_free_min: 120,
-  wait_rate_paise_per_hr: 60000, time_limit_min: 120, slump_min: 100, slump_max: 160, sampling: 'every', advance_pct: 0, early_frac: 0.65, ordered_m3: 100, archived: false }
-
-function Orders({ state, role, refresh }) {
-  const [id, setId] = useState('')
-  const [po, setPo] = useState(PO_DEFAULT)
-  const [csvPo, setCsvPo] = useState('')
-  const [done, setDone] = useState('')
-  const { error, busy, run } = useAction(refresh)
-  const open = state.purchase_orders.filter((p) => !p.archived)
-
-  function pick(value) {
-    setId(value)
-    const found = state.purchase_orders.find((p) => p.id === value)
-    if (found) { const { id: _, ...rest } = found; setPo(rest) }
-  }
-  const save = (e) => {
-    e.preventDefault()
-    setDone('')
-    run(async () => {
-      const body = { ...po }
-      for (const [k, , type, times = 1] of PO_FIELDS) if (type === 'number') body[k] = times === 1 ? Number(po[k]) : Math.round(Number(po[k]) * times)
-      await api(`/po/${encodeURIComponent(id)}`, { method: 'PUT', body })
-      setPo(body); setDone(`Saved ${id}`)
-    })
-  }
-  const upload = (file) => run(async () => {
-    const res = await api('/import-csv', { method: 'POST', body: { po_id: csvPo || open[0]?.id, csv: await file.text() } })
-    setDone(`Imported ${res.ids.length} loads`)
-  })
-
-  return (
-    <>
-      <section className="card">
-        <h2>Import batches from the plant (CSV)</h2>
-        <p className="muted">Columns: truck, volume_m3, lot, critical, batched_at (optional), target_ and actual_ for cement, sand, aggregate, water, admixture.</p>
-        <label>Purchase order<select value={csvPo || open[0]?.id || ''} onChange={(e) => setCsvPo(e.target.value)}>
-          {open.map((p) => <option key={p.id} value={p.id}>{p.id}: {p.plant}, {p.grade}</option>)}
-        </select></label>
-        <label>CSV file<input type="file" accept=".csv,text/csv" disabled={busy || !open.length} onChange={(e) => { if (e.target.files[0]) upload(e.target.files[0]); e.target.value = '' }} /></label>
-      </section>
-      {role === 'builder' && (
-        <form className="card" onSubmit={save}>
-          <h2>Purchase order terms</h2>
-          <p className="muted">Changes apply to trucks mixed from now on. Trucks already mixed keep their terms.</p>
-          <label>Order number<input required pattern="[A-Za-z0-9\-]{1,40}" list="pos" value={id} onChange={(e) => pick(e.target.value)} /></label>
-          <datalist id="pos">{state.purchase_orders.map((p) => <option key={p.id} value={p.id} />)}</datalist>
-          <div className="grid">
-            {PO_FIELDS.map(([k, label, type, times = 1]) => (
-              <label key={k}>{label}
-                <input type={type} step="any" required value={type === 'number' && times !== 1 && typeof po[k] === 'number' ? po[k] / times : po[k]}
-                  onChange={(e) => setPo({ ...po, [k]: times === 1 ? e.target.value : e.target.value === '' ? '' : Number(e.target.value) * times })} />
-              </label>
-            ))}
-            <label>Cube sampling<select value={po.sampling} onChange={(e) => setPo({ ...po, sampling: e.target.value })}>
-              <option value="every">Every truck</option><option value="critical">Every truck on critical pours</option><option value="standard">Standard (one per 50 m³)</option>
-            </select></label>
-          </div>
-          <label className="check"><input type="checkbox" checked={po.archived} onChange={(e) => setPo({ ...po, archived: e.target.checked })} /> Closed order (no new trucks)</label>
-          <button className="primary" disabled={busy}>Save order</button>
-        </form>
-      )}
-      {done && <div className="banner green" role="status">{done}</div>}
-      <ErrorText text={error} />
-    </>
-  )
-}
-
-function Labels({ loads }) {
-  const [codes, setCodes] = useState({})
-  const waiting = loads.filter((l) => !l.rejected && !l.cube28)
-  useEffect(() => {
-    Promise.all(waiting.map(async (l) => [l.id, await QRCode.toDataURL(l.id, { width: 220, margin: 1 })])).then((c) => setCodes(Object.fromEntries(c)))
-  }, [waiting.map((l) => l.id).join()])
-  return (
-    <section className="card">
-      <h2>QR labels</h2>
-      <button className="noprint" onClick={() => window.print()}>Print</button>
-      {!waiting.length && <p className="muted">No trucks are waiting for a label or a test.</p>}
-      <div className="labels-grid">
-        {waiting.map((l) => <figure key={l.id}>{codes[l.id] && <img src={codes[l.id]} alt={`QR code for ${l.id}`} />}<figcaption><strong>{l.truck}</strong><br />{l.id}</figcaption></figure>)}
-      </div>
-    </section>
-  )
-}
-
-function Tools({ state, role, refresh }) {
-  const [result, setResult] = useState('')
-  const { error, busy, run } = useAction(refresh)
-  return (
-    <section className="card">
-      <h2>Settings</h2>
-      {['builder', 'qa', 'plant'].includes(role) && (
-        <>
-          <p>A checkpoint is the latest code of every truck record. Keep a copy outside this system: if anyone later rewrites history, verification fails.</p>
-          <button disabled={busy} onClick={() => run(async () => {
-            const c = await api('/checkpoint', { method: 'POST' })
-            const url = URL.createObjectURL(new Blob([JSON.stringify(c, null, 2)], { type: 'application/json' }))
-            Object.assign(document.createElement('a'), { href: url, download: `checkpoint-${c.ts.slice(0, 10)}.json` }).click()
-            URL.revokeObjectURL(url)
-            setResult(`Checkpoint saved for ${c.loads} trucks`)
-          })}>Save checkpoint</button>
-        </>
-      )}
-      <p>Telegram alerts: {state.me.telegram ? 'linked' : 'not linked'}</p>
-      <button disabled={busy} onClick={() => run(async () => setResult(`Send this to your Telegram bot: ${(await api('/telegram/link-code', { method: 'POST' })).command}`))}>Link Telegram</button>
-      {state.demo && role === 'builder' && (
-        <p><button className="danger" disabled={busy} onClick={() => confirm('Erase all records and reload the demo data?') && run(async () => { await api('/demo/reset', { method: 'POST' }); setResult('Demo data reloaded') })}>Reset demo data</button></p>
-      )}
-      {result && <div className="banner blue" role="status">{result}</div>}
-      <ErrorText text={error} />
-    </section>
+    </Modal>
   )
 }
 
@@ -389,34 +188,35 @@ export default function Dashboard({ role, signOut }) {
     ...(['builder', 'plant'].includes(role) && { orders: 'Orders' }), labels: 'QR labels', alerts: 'Alerts', settings: 'Settings',
   }
   const go = (t) => { setTab(t); location.hash = t }
-
-  if (!state?.totals) return <main><p>{error || (offline ? 'No connection. Retrying...' : 'Loading...')}</p><button onClick={signOut}>Sign out</button></main>
-
   const current = tabs[tab] ? tab : 'map'
+  useEffect(() => { document.title = `${tabs[current]} · Stratum` }, [current])
+
+  if (!state?.totals) {
+    return <main>{error || offline ? <p role="alert">{error || 'No connection. Retrying...'}</p> : <Skeleton label="Loading dashboard" />}<button onClick={signOut}>Sign out</button></main>
+  }
   return (
     <>
+      <a className="skip" href="#content" onClick={(e) => { e.preventDefault(); document.getElementById('content').focus() }}>Skip to content</a>
       <header className="top">
-        <strong>Pour-to-Payment</strong>
-        <nav>{Object.entries(tabs).map(([k, v]) => <button key={k} aria-current={current === k ? 'page' : undefined} onClick={() => go(k)}>{v}</button>)}</nav>
+        <strong>Stratum</strong>
+        <nav aria-label="Sections">{Object.entries(tabs).map(([k, v]) => <button key={k} aria-current={current === k ? 'page' : undefined} onClick={() => go(k)}>{v}</button>)}</nav>
         <span>{state.me.username}{state.demo && <span className="badge amber">demo data</span>}</span>
         <button onClick={signOut}>Sign out</button>
       </header>
       {(offline || error) && <div className="banner amber">{error || 'No connection. Showing the last data received.'}</div>}
-      <main>
-        {current === 'map' && <PourMap state={state} open={setSelected} />}
-        {current === 'trucks' && <section className="card"><h2>All trucks</h2><Loads loads={state.loads} open={setSelected} money /></section>}
+      <main id="content" tabIndex={-1}>
+        <h1 className="sr-only">{tabs[current]}</h1>
+        <div key={current} className="view">
+        {current === 'map' && <PourMap state={state} open={setSelected} go={go} />}
+        {current === 'trucks' && <Trucks loads={state.loads} open={setSelected} go={go} canImport={['builder', 'plant'].includes(role)} />}
         {current === 'payments' && <Payments state={state} open={setSelected} role={role} />}
-        {current === 'disputes' && <Disputes state={state} open={setSelected} />}
+        {current === 'disputes' && <Disputes state={state} open={setSelected} go={go} />}
         {current === 'suppliers' && <Suppliers rows={state.scorecard} />}
         {current === 'orders' && <Orders state={state} role={role} refresh={refresh} />}
         {current === 'labels' && <Labels loads={state.loads} />}
-        {current === 'alerts' && (
-          <section className="card"><h2>Alerts</h2>
-            {!state.messages.length && <p className="muted">Nothing to report.</p>}
-            <ul>{state.messages.map((m, i) => <li key={i}><button className="link" onClick={() => setSelected(m.load_id)}>{m.text}</button> <span className="muted">for {m.role}, {clock(m.ts)}</span></li>)}</ul>
-          </section>
-        )}
-        {current === 'settings' && <Tools state={state} role={role} refresh={refresh} />}
+        {current === 'alerts' && <Alerts state={state} open={setSelected} />}
+        {current === 'settings' && <Settings state={state} role={role} refresh={refresh} />}
+        </div>
       </main>
       {selected && <Drawer key={selected} id={selected} role={role} version={state.server_time} close={() => setSelected(null)} refresh={refresh} />}
     </>

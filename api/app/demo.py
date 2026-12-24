@@ -64,7 +64,7 @@ def reset(conn):
         db.append(conn, load_id, "plant_exit", {}, "plant", "machine", ago(base - 5))
         db.append(conn, load_id, "site_arrival", {}, "plant", "machine", ago(base - 30))
         db.append(conn, load_id, "site_check", {"slump_mm": slump, "water_l": water, "bay": bay, "pump_hours": pump,
-                                                  "photo": None, "override_reason": None}, "site", "human", ago(base - 30 - wait))
+                                                  "photo": None, "override_reason": None}, "site", at=ago(base - 30 - wait))
 
     def cubes(load_id, age, avg):
         db.append(conn, load_id, "cube", {"age": age, "readings": [round(avg + d, 1) for d in (0.4, -0.5, 0.1)],

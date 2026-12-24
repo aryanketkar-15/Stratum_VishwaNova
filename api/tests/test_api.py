@@ -38,6 +38,7 @@ def test_demo_story(client, who):
     s = state(client, who["builder"])
     assert s["totals"] == {"payable": 13_080_000, "held": 0, "pending": 3_120_000}
     truck4 = next(x for x in s["loads"] if x["id"] == "L-104")
+    assert not any(f["code"] == "offline" for x in s["loads"] for f in x["findings"])  # seeded history is clean
     assert any(m["load_id"] == "L-104" and m["role"] == "site" for m in state(client, who["site"])["messages"])
     assert truck4["risk"] == "over" and truck4["status"] == "arrived"
     assert client.post("/api/checkpoint", headers=who["builder"]).json()["loads"] == 21

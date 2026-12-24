@@ -51,11 +51,11 @@ def events_of(conn, load_id):
     return conn.execute("SELECT * FROM events WHERE load_id=%s ORDER BY seq", (load_id,)).fetchall()
 
 
-def append(conn, load_id, type_, payload, actor, source="human", device_ts=None, client_id=None):
+def append(conn, load_id, type_, payload, actor, source="human", device_ts=None, client_id=None, at=None):
     last = conn.execute("SELECT hash FROM events WHERE load_id=%s ORDER BY seq DESC LIMIT 1", (load_id,)).fetchone()
     e = {
         "load_id": load_id, "type": type_, "payload": json.dumps(payload, sort_keys=True),
-        "source": source, "actor": actor, "device_ts": device_ts, "ts": now().isoformat(),
+        "source": source, "actor": actor, "device_ts": device_ts, "ts": at or now().isoformat(),  # `at` is for seeded demo history only
         "client_id": client_id, "prev_hash": last["hash"] if last else "",
     }
     e["hash"] = ledger.event_hash(e)

@@ -1,6 +1,7 @@
 import { Html5Qrcode } from 'html5-qrcode'
 import { useEffect, useRef, useState } from 'react'
 import { api, minutesSince, useLive } from './api'
+import { ConfirmButton } from './Dialog'
 import { LANGS, translator } from './i18n'
 import { dismissFailed, failed, flush, queued, submit } from './offline'
 
@@ -48,7 +49,13 @@ function PhotoInput({ label, value, onChange }) {
   return (
     <label>{label}
       <input type="file" accept="image/*" capture="environment"
-        onChange={async (e) => e.target.files[0] && onChange(await shrink(e.target.files[0]).catch(() => null))} />
+        onChange={async (e) => {
+          if (!e.target.files[0]) return
+          const url = await shrink(e.target.files[0]).catch(() => null)
+          // decode first, so the old picture stays until the new one can be drawn
+          if (url) await Object.assign(new Image(), { src: url }).decode().catch(() => {})
+          onChange(url)
+        }} />
       {value && <img className="preview" src={value} alt="" />}
     </label>
   )
@@ -86,17 +93,19 @@ function SiteForm({ t, load, done }) {
 
   function accept(e) {
     e.preventDefault()
-    if (!f.bay) return setError(t('chooseBay'))
+    if (!f.bay) { setError(t('chooseBay')); return document.querySelector('.bays button').focus() }
     send('site_check', { slump_mm: +f.slump, water_l: +f.water, bay: f.bay, pump_hours: +f.pump, photo,
       override_reason: needsReason ? f.reason.trim() : null })
   }
 
   if (refusing) {
     return (
-      <form onSubmit={(e) => { e.preventDefault(); send('rejected', { reason: f.reason.trim() }) }}>
-        <label>{t('refuseReason')}<textarea required minLength={3} value={f.reason} onChange={set('reason')} /></label>
+      <form onSubmit={(e) => e.preventDefault()}>
+        <label>{t('refuseReason')}<textarea required minLength={3} value={f.reason} onChange={set('reason')} aria-describedby="refuse-help" /></label>
+        <p id="refuse-help" className="muted">{t('minReason')}</p>
         {error && <p className="error" role="alert">{error}</p>}
-        <button className="big danger" disabled={busy}>{t('refuse')}</button>
+        <ConfirmButton className="big danger" disabled={busy || f.reason.trim().length < 3} question={`${t('refuse')}: ${load.truck}?`} yes={t('refuse')} no={t('back')}
+          onConfirm={() => send('rejected', { reason: f.reason.trim() })}>{t('refuse')}</ConfirmButton>
         <button type="button" onClick={() => setRefusing(false)}>{t('back')}</button>
       </form>
     )
@@ -104,18 +113,18 @@ function SiteForm({ t, load, done }) {
   return (
     <form onSubmit={accept}>
       <Elapsed t={t} load={load} />
-      <label>{t('slump')}<input type="number" inputMode="numeric" min="0" max="300" required value={f.slump} onChange={set('slump')} /></label>
-      {badSlump && <p className="error">{t('badSlump')} ({slump_min}-{slump_max})</p>}
+      <label>{t('slump')}<input type="number" inputMode="numeric" min="0" max="300" required value={f.slump} onChange={set('slump')} aria-invalid={badSlump} aria-describedby={badSlump ? 'slump-error' : undefined} /></label>
+      {badSlump && <p id="slump-error" className="error">{t('badSlump')} ({slump_min}-{slump_max})</p>}
       <label>{t('water')}<input type="number" inputMode="decimal" min="0" max="2000" step="any" required value={f.water} onChange={set('water')} /></label>
       <fieldset><legend>{t('bay')}</legend>
         <div className="bays">
-          {BAYS.map((b) => <button type="button" key={b} aria-pressed={f.bay === b} onClick={() => { setF({ ...f, bay: b }); setError('') }}>{b}</button>)}
+          {BAYS.map((b) => <button type="button" aria-describedby={error && !f.bay ? 'form-error' : undefined} key={b} aria-pressed={f.bay === b} onClick={() => { setF({ ...f, bay: b }); setError('') }}>{b}</button>)}
         </div>
       </fieldset>
       <label>{t('pumpHours')}<input type="number" inputMode="decimal" min="0" max="24" step="any" required value={f.pump} onChange={set('pump')} /></label>
       <PhotoInput label={t('photo')} value={photo} onChange={setPhoto} />
       {needsReason && <label>{t('reason')}<textarea required minLength={3} value={f.reason} onChange={set('reason')} /></label>}
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <p id="form-error" className="error" role="alert">{error}</p>}
       <button className="big primary" disabled={busy}>{t(busy ? 'working' : 'accept')}</button>
       <button type="button" className="danger" onClick={() => setRefusing(true)}>{t('refuse')}</button>
     </form>
@@ -178,6 +187,9 @@ export default function Phone({ role, signOut }) {
   const [, setQueueVersion] = useState(0)
   const t = translator(lang)
 
+  // screen readers pronounce Hindi and Marathi correctly only if the page says so
+  useEffect(() => { document.documentElement.lang = lang }, [lang])
+
   useEffect(() => {
     const changed = () => setQueueVersion((n) => n + 1)
     const sync = () => flush().then(refresh)
@@ -234,17 +246,18 @@ export default function Phone({ role, signOut }) {
       {load ? (
         <>
           <button onClick={() => setSelected(null)}>{t('back')}</button>
-          <h2>{load.truck} <small>{load.id} · {load.grade} · {load.volume_m3} m³{load.bay && ` · ${load.bay}`}</small></h2>
+          <h2><span className="code">{load.truck}</span> <small>{load.id} · {load.grade} · {load.volume_m3} m³{load.bay && ` · ${load.bay}`}</small></h2>
           {role === 'site' ? <SiteForm key={load.id} t={t} load={load} done={done} /> : <LabForm key={load.id} t={t} load={load} done={done} />}
         </>
       ) : (
         <>
           <Scanner t={t} onCode={choose} />
           <h2>{t('pick')}</h2>
-          {!list.length && <p className="muted">{t(state ? 'none' : 'working')}</p>}
+          {!list.length && <p className="muted" role="status">{t(state ? 'none' : 'working')}</p>}
+          {state && !list.length && <button onClick={refresh}>{t('refresh')}</button>}
           {list.map((l) => (
             <button className="big row" key={l.id} onClick={() => { setMessage(''); setSelected(l.id) }}>
-              <span>{l.truck}</span><small>{l.id}{l.bay && ` · ${l.bay}`}</small>
+              <span className="code">{l.truck}</span><small className="code">{l.id}{l.bay && ` · ${l.bay}`}</small>
             </button>
           ))}
         </>
