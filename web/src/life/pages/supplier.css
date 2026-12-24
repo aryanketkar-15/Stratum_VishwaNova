@@ -1,0 +1,12 @@
+.supplier-weight { display: flex; justify-content: space-between; gap: 1rem; }
+.supplier input[type="range"] { padding: 0; border: 0; accent-color: var(--accent); min-height: 2.75rem; }
+.supplier fieldset .grid { clear: both; }
+.supplier fieldset > small { display: block; clear: both; }
+.supplier-list { list-style: none; margin: 0; padding: 0; }
+.supplier-list > li { min-width: 0; }
+.supplier-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .75rem; }
+.supplier-top h3 { margin: 0; }
+.supplier-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem 1.25rem; }
+.supplier-facts dt { color: var(--muted); font-size: var(--s1); }
+.supplier-facts dd { margin: 0; font-weight: 700; }
+.supplier-facts small { display: block; }

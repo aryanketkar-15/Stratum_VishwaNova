@@ -1,0 +1,10 @@
+.materials-yard { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 1.25rem; margin: .75rem 0; }
+.materials-yard svg { display: block; width: 100%; max-width: 9rem; margin: 0 auto; }
+.materials-yard figcaption { display: grid; justify-items: center; text-align: center; color: var(--ink); }
+.materials-yard .badge { margin: .25rem 0 0; white-space: normal; }
+.materials-shell { fill: var(--grey); }
+.materials-edge { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linejoin: round; }
+.materials-fill { fill: var(--accent); transform-box: fill-box; transform-origin: bottom; transition: transform .5s var(--ease); }
+.materials-low { fill: var(--bad); }
+.materials-need { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 5 4; }
+.materials-result { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 0 1rem; }

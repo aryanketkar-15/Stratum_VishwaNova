@@ -27,6 +27,12 @@ When a load fails, it is compared with other trucks from the same plant, day and
 - Phone screens in English, Hindi and Marathi that queue entries without signal
 - Telegram alerts (optional) and Tally XML export
 
+## Live process (simulation)
+
+The **Live process** tab walks one M30 slab pour through 12 stages, from choosing a supplier to billing. The RMC plant login (`plant`) also has an **RMC desk** tab. It runs in the browser on made-up data and does not write to the server ledger. Press **Drive itself** to watch it run, or act at each stage.
+
+Check the simulation: `cd web && node src/life/store.test.mjs`.
+
 ## Quick start
 
 You need [Docker](https://www.docker.com/) (running), Python 3.12+ and Node.js 22.12+.

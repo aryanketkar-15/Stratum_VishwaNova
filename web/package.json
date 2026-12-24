@@ -9,10 +9,13 @@
   },
   "dependencies": {
     "@fontsource/dm-sans": "^5.3.1",
+    "@remotion/player": "^4.0.551",
     "html5-qrcode": "^2.3.9",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "remotion": "^4.0.551",
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^6.4.0",

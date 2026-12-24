@@ -1,0 +1,9 @@
+.batching-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 1.25rem; align-items: start; }
+.batching-layout > * { min-width: 0; }
+.batching-canvas { position: relative; height: clamp(18rem, 58svh, 34rem); cursor: grab; }
+.batching-canvas canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.batching-figures { margin: 0; }
+.batching-figures div { display: flex; justify-content: space-between; gap: 1rem; padding: .5rem 0; border-top: 1px solid var(--line); }
+.batching-figures dt { color: var(--muted); }
+.batching-figures dd { margin: 0; font-weight: 700; text-align: right; }
+.batching-layout td .badge { margin: 0; }

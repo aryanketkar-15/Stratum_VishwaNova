@@ -1,0 +1,33 @@
+/* Live process shell. Page styles live next to each page. */
+.life-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-bottom: .75rem; }
+.life-controls label { display: flex; align-items: center; gap: .4rem; margin: 0; font-size: var(--s1); }
+.life-controls input, .life-controls select { width: auto; margin: 0; }
+.life-clock { font-size: var(--s3); font-weight: 700; margin-right: auto; font-variant-numeric: tabular-nums; }
+.life-rail { display: grid; grid-template-columns: repeat(auto-fit, minmax(11.75rem, 1fr)); gap: .25rem; padding-bottom: .5rem; margin-bottom: 1rem; border-bottom: 1px solid var(--line); }
+.life-rail button { min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; line-height: 1.2; padding: .4rem .6rem; border-color: var(--line); background: var(--panel); }
+.life-rail b { margin-right: .4rem; opacity: .55; }
+.life-rail span { font-size: var(--s1); }
+.life-rail small { overflow: hidden; text-overflow: ellipsis; display: block; font-size: .75rem; color: var(--muted); }
+.life-rail button[aria-current] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.life-rail button[aria-current] small { color: #c3cde0; }
+.life-body { display: grid; grid-template-columns: minmax(0, 1fr) 17rem; gap: 1.25rem; align-items: start; }
+.life-body > * { min-width: 0; }
+.life-next { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: space-between; margin: 1rem 0; }
+.life-log { position: sticky; top: .75rem; max-height: calc(100svh - 1.5rem); overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: .75rem; }
+.life-log-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+.life-log h3 { margin: 0; }
+.life-log select { width: auto; margin: 0; padding: .25rem .5rem; font-size: var(--s1); }
+.life-log ol { list-style: none; margin: .5rem 0 0; padding: 0; }
+.life-log li { background: none; border-left: 3px solid currentColor; padding: .25rem 0 .25rem .6rem; margin-bottom: .5rem; font-size: var(--s1); animation: rise .3s var(--ease) both; }
+.life-log li p { margin: 0; color: var(--ink); }
+.life-log time { color: var(--muted); margin-right: .5rem; }
+main:has(.life) { max-width: 1440px; }
+.top nav button { padding-inline: .55rem; }
+@media (max-width: 600px) {
+  .life-rail { display: flex; overflow-x: auto; }
+  .life-rail button { flex: 0 0 auto; }
+}
+@media (max-width: 1100px) {
+  .life-body { grid-template-columns: minmax(0, 1fr); }
+  .life-log { position: static; max-height: 20rem; }
+}

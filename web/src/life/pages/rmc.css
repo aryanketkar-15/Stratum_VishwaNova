@@ -1,0 +1,26 @@
+.rmc-list, .rmc-silos { list-style: none; margin: 0; padding: 0; }
+.rmc-row { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr) auto; gap: .5rem 1rem; align-items: center; padding: .6rem 0; border-top: 1px solid var(--line); }
+.rmc-row:first-child { border-top: 0; }
+.rmc-row > p { margin: 0; }
+.rmc-row > p:first-child { grid-column: 1 / 3; }
+.rmc-row > .actions { justify-content: flex-end; grid-column: 3; }
+.rmc-row button { white-space: normal; }
+.rmc-tag { margin: 0; justify-self: start; }
+.rmc-block { display: block; }
+.rmc-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1.25rem; align-items: start; }
+.rmc-silos { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .75rem; margin-bottom: .75rem; }
+.rmc-silos li > * { display: block; margin: 0; }
+.rmc-silos .badge { white-space: normal; border-radius: 6px; }
+.rmc-silos li > .rmc-tank { position: relative; height: 8rem; margin-bottom: .5rem; background: var(--grey); border-radius: 6px; overflow: hidden; }
+.rmc-tank i { position: absolute; inset: 0; background: var(--accent); transform-origin: bottom; transition: transform .5s var(--ease); }
+.rmc-tank i.rmc-low { background: var(--bad); }
+.rmc-tank em { position: absolute; left: 0; right: 0; height: 2px; background: var(--ink); }
+
+@media (max-width: 1100px) {
+  .rmc-cols { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 700px) {
+  .rmc-row { grid-template-columns: minmax(0, 1fr); }
+  .rmc-row > p:first-child, .rmc-row > .actions { grid-column: 1; justify-content: flex-start; }
+  .rmc-silos { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

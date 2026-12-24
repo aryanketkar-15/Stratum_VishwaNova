@@ -1,0 +1,12 @@
+.lab-plan { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(2, auto); grid-auto-flow: column; gap: 3px; }
+.lab-plan button { min-height: 7rem; line-height: 1.35; padding: .5rem; white-space: normal; }
+.lab-plan button > * { display: block; }
+.lab-plan button:disabled { opacity: 1; }
+.lab-plan button[aria-pressed="true"] { border: 3px solid var(--ink); }
+.lab-sign { margin-top: 2.5rem; }
+@media print {
+  /* print the report alone: drop everything that neither holds it nor sits inside it */
+  body:has(.lab-report) :not(:has(.lab-report), .lab-report, .lab-report *), .lab-report .noprint { display: none; }
+  body:has(.lab-report) .life-body { display: block; }
+  .lab-report { padding: 0; }
+}

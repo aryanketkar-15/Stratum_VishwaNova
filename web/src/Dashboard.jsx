@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { api, clock, rupees, STATUS, useLive } from './api'
 import { ConfirmButton, Modal } from './Dialog'
 import Journey from './Journey'
 import { Alerts, Disputes, Labels, Orders, Payments, Settings, Suppliers, Trucks } from './Pages'
 import { Badge, ErrorText, Totals, useAction } from './ui'
+
+const Life = lazy(() => import('./life/Life'))
 
 const Skeleton = ({ label }) => (
   <div aria-busy="true" role="status">
@@ -184,11 +186,16 @@ export default function Dashboard({ role, signOut }) {
   const [tab, setTab] = useState(location.hash.slice(1) || 'map')
   const [selected, setSelected] = useState(null)
   const tabs = {
-    map: 'Pour map', trucks: 'Trucks', payments: 'Payments', disputes: 'Disputes', suppliers: 'Suppliers',
+    map: 'Pour map', process: 'Live process', ...(role === 'plant' && { rmcdesk: 'RMC desk' }), trucks: 'Trucks', payments: 'Payments', disputes: 'Disputes', suppliers: 'Suppliers',
     ...(['builder', 'plant'].includes(role) && { orders: 'Orders' }), labels: 'QR labels', alerts: 'Alerts', settings: 'Settings',
   }
   const go = (t) => { setTab(t); location.hash = t }
   const current = tabs[tab] ? tab : 'map'
+  useEffect(() => {
+    const sync = () => setTab(location.hash.slice(1) || 'map')
+    window.addEventListener('hashchange', sync)
+    return () => window.removeEventListener('hashchange', sync)
+  }, [])
   useEffect(() => { document.title = `${tabs[current]} · Stratum` }, [current])
 
   if (!state?.totals) {
@@ -208,6 +215,7 @@ export default function Dashboard({ role, signOut }) {
         <h1 className="sr-only">{tabs[current]}</h1>
         <div key={current} className="view">
         {current === 'map' && <PourMap state={state} open={setSelected} go={go} />}
+        {(current === 'process' || current === 'rmcdesk') && <Suspense fallback={<Skeleton label="Loading" />}><Life view={current === 'rmcdesk' ? 'rmc' : 'process'} role={role} /></Suspense>}
         {current === 'trucks' && <Trucks loads={state.loads} open={setSelected} go={go} canImport={['builder', 'plant'].includes(role)} />}
         {current === 'payments' && <Payments state={state} open={setSelected} role={role} />}
         {current === 'disputes' && <Disputes state={state} open={setSelected} go={go} />}

@@ -1,0 +1,10 @@
+.quality-temp { margin: 0; max-width: 12rem; }
+.quality .case ul { padding-left: 1.1rem; margin: .5rem 0; }
+.quality input[type="range"] { border: 0; padding: 0; min-height: 2.75rem; accent-color: var(--accent); background: transparent; }
+.quality-chart { display: block; width: 100%; max-width: 640px; }
+.quality-chart text { font-size: var(--s1); fill: var(--muted); }
+.quality-chart line { stroke: var(--line); }
+.quality-chart .quality-target { stroke: var(--ink); stroke-dasharray: 5 4; }
+.quality-chart .quality-limit { stroke: var(--red-ink); stroke-width: 2; }
+.quality-curve { fill: none; stroke: var(--accent); stroke-width: 2.5; }
+.quality-dot { fill: var(--accent); stroke: var(--panel); stroke-width: 2; }

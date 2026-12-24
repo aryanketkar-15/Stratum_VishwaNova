@@ -1,0 +1,8 @@
+.billing th.billing-num, .billing td.billing-num { text-align: right; white-space: nowrap; }
+.billing-sums { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .75rem; margin: 0 0 1.25rem; }
+.billing-sums div { border: 1px solid var(--line); border-radius: 8px; padding: .75rem 1rem; }
+.billing-sums dt { font-size: var(--s1); font-weight: 700; }
+.billing-sums dd { margin: 0; font-size: var(--s3); font-weight: 700; font-variant-numeric: tabular-nums; }
+.billing-empty { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .75rem; }
+.billing-empty p { margin: 0; }
+.billing-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

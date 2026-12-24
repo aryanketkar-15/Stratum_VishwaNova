@@ -1,0 +1,41 @@
+.transit-layout { display: flex; flex-wrap: wrap; gap: 1.25rem; align-items: flex-start; }
+.transit-map { flex: 3 1 26rem; min-width: 0; margin-bottom: 0; }
+.transit-map svg { display: block; width: 100%; aspect-ratio: 1000 / 640; margin: .75rem 0 .5rem; border-radius: 6px; touch-action: none; cursor: grab; user-select: none; }
+.transit-map svg:active { cursor: grabbing; }
+.transit-land { fill: var(--sheet); }
+.transit-park { fill: var(--green); }
+.transit-river { fill: none; stroke: var(--blue); stroke-width: 34; stroke-linecap: round; }
+.transit-road, .transit-case, .transit-route { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.transit-road { stroke: var(--panel); stroke-width: 9; }
+.transit-case { stroke: var(--panel); stroke-width: 18; }
+.transit-route { stroke: var(--accent); stroke-width: 8; }
+.transit-route.light { stroke: var(--ok); }
+.transit-route.jam { stroke: var(--bad); stroke-dasharray: 16 12; }
+.transit-map text { font-size: var(--s1); font-weight: 700; fill: var(--ink); text-anchor: middle; }
+.transit-map .transit-area { fill: var(--muted); font-weight: 500; }
+.transit-place { fill: var(--ink); }
+.transit-place.site { fill: var(--panel); stroke: var(--ink); stroke-width: 7; }
+.transit-truck { cursor: pointer; }
+.transit-truck circle { fill: var(--accent); stroke: var(--panel); stroke-width: 3; }
+.transit-truck.gate circle { fill: var(--warn); }
+.transit-truck.batching circle { fill: var(--muted); }
+.transit-truck.on circle { stroke: var(--ink); stroke-width: 5; }
+.transit-map .transit-truck text { fill: var(--accent-ink); dominant-baseline: middle; }
+.transit-list { flex: 2 1 17rem; min-width: 0; list-style: none; margin: 0; padding: 0; }
+.transit-list .card { margin-bottom: .75rem; padding: 1rem; }
+.transit-title { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem; }
+.transit-title h3 { margin: 0; }
+.transit-list dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem 1rem; margin: .5rem 0; }
+.transit-list dt { font-size: var(--s1); color: var(--muted); }
+.transit-list dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.transit-list .meter { display: block; margin-bottom: .5rem; }
+.transit-notes { list-style: none; margin: 0 0 1.25rem; padding: 0; }
+.transit-notes li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .75rem; border-radius: 8px; padding: .75rem 1rem; margin-bottom: .5rem; }
+.transit-notes span { display: block; font-size: var(--s1); }
+.transit-notes button { color: var(--ink); }
+@media (max-width: 500px) {
+  .transit-map { padding: .75rem; }
+  .transit-map svg { aspect-ratio: 4 / 3; }
+  .transit-map text { font-size: var(--s3); }
+  .transit-map .transit-area { display: none; }
+}
