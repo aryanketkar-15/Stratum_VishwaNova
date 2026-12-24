@@ -29,11 +29,34 @@ When a load fails, it is compared with other trucks from the same plant, day and
 
 ## Live process (simulation)
 
-The **Live process** tab walks one M30 slab pour through 12 stages, from choosing a supplier to billing. The RMC plant login (`plant`) also has an **RMC desk** tab. It runs in the browser on made-up data and does not write to the server ledger. Press **Drive itself** to watch it run, or act at each stage.
+The **Live process** tab follows one M30 slab of 36 m³, six trucks, from choosing a supplier to billing. It runs in the browser on made-up data and does not write to the verified record above.
 
-**Ask AI:** the supplier, order, buying, dispatch, quality and lab screens can ask a local model through [Ollama](https://ollama.com) for a second opinion. The other figures on those screens are fixed rules. The model only suggests; nothing happens until a person presses the button. Install Ollama, then `ollama pull qwen3.5:9b`. Without it, the screens work and say that AI is unavailable. Hosted deploys (the Dockerfile and `render.yaml`) have no Ollama, so **Ask AI** does not work there.
+| # | Stage | What you can do | Builder | Plant |
+| --- | --- | --- | --- | --- |
+| 1 | Choose supplier | Weigh price, delivery and quality; see the evidence | Yes | Yes |
+| 2 | Order and acceptance | Send the order; check customer payment history and accept | Own side | Both sides |
+| 3 | Material plan | Compare the mix design with silos and stockyard | | Yes |
+| 4 | Buy and receive | Compare quotes, negotiate, weigh and receipt | | Yes |
+| 5 | Dispatch plan | Set the truck gap, traffic and site readiness | | Yes |
+| 6 | Batching | 3D plant, target against actual weights | | Yes |
+| 7 | Quality risk | Per truck risk and a what-if for delay and water | Yes | Yes |
+| 8 | Live transport | 3D route from plant to site | Yes | Yes |
+| 9 | Arrival check | Gate code and barrier | Yes | Yes |
+| 10 | Pump to slab | 3D slab, pumps and added water | Yes | Yes |
+| 11 | Lab and investigation | Cube tests, floor plan, likely cause | Yes | Yes |
+| 12 | Billing | Release or hold each truck, export CSV | Yes | Yes |
 
-Check the simulation: `cd web && node src/life/store.test.mjs`.
+The plant also has an **RMC desk** tab: decisions waiting, stock, fleet, quality flags and money due.
+
+Press **Drive itself** to watch the pour run, act at each stage yourself, or use **Fill in up to here** to jump ahead. The builder and plant logins share the pour only in the same browser: sign out and sign in as the other.
+
+**Ask AI:** the supplier, order, buying, dispatch, quality and lab screens can ask a local model through [Ollama](https://ollama.com) for a suggestion with its evidence and risks. The other figures and **Drive itself** follow fixed rules. Nothing happens until a person presses the button, and the model can be wrong. Install Ollama, then:
+
+```powershell
+ollama pull qwen3.5:9b
+```
+
+The first answer takes longer while the model loads. Without Ollama, the screens work and say that AI is unavailable. Hosted deploys (the Dockerfile and `render.yaml`) have no Ollama.
 
 ## Quick start
 
@@ -65,11 +88,11 @@ The password for all of them is `demo1234`. It works in demo mode only.
 
 | User | What they do |
 | --- | --- |
-| `builder` | Sees everything, sets order terms, resets demo data |
+| `builder` | Sets order terms, resets demo data; sees only the developer side of **Live process** |
 | `qa` | Confirms or releases payment holds |
 | `site` | Checks trucks at the gate (phone) |
 | `lab` | Enters cube results (phone) |
-| `plant` | Sees its own trucks, imports batches, replies to disputes |
+| `plant` | Sees its own trucks, imports batches, replies to disputes; has all 12 stages and the **RMC desk** |
 | `accounts` | Views payments and exports to Tally |
 
 All plant names, trucks, rates and results are made up.
@@ -139,7 +162,15 @@ With the database running (`docker compose up -d`):
 cd api; .venv/Scripts/python -m pytest -q
 ```
 
-The tests use a separate `pour_test` database, which they drop and recreate. They cover the backend only.
+The tests use a separate `pour_test` database, which they drop and recreate. They cover the backend.
+
+The simulation and 3D helpers have their own checks:
+
+```powershell
+cd web; Get-ChildItem src/life -Recurse -Filter *.test.mjs | ForEach-Object { node $_.FullName }
+```
+
+The screens themselves have no automated tests.
 
 ## Project layout
 
@@ -149,15 +180,21 @@ The tests use a separate `pour_test` database, which they drop and recreate. The
 | `api/app/ledger.py` | Hash chain |
 | `api/app/db.py` | Storage and alerts |
 | `api/app/main.py` | HTTP API and static files |
+| `api/app/ai.py` | **Ask AI**: prompts, Ollama call, answer checks |
 | `web/src/` | React dashboard and phone screens |
+| `web/src/life/` | **Live process** and **RMC desk**; `store.js` is the simulation |
 | `sim/` | Plant and GPS simulator, sample CSV |
 | `docs/` | Original blueprint |
 | `.plans/` | Product spec and build notes |
 
-**Stack:** FastAPI, PostgreSQL, React, Vite.
+**Stack:** FastAPI, PostgreSQL, React, Vite, three.js, Remotion, Ollama.
+
+The **Whole journey** animation uses [Remotion](https://www.remotion.dev/docs/license), which needs a paid licence for companies above a small team size. Check its terms before commercial use.
 
 ## Limits
 
+- **Live process** is a simulation. Suppliers, vendors, customers, prices, locations and GPS readings are invented, and strength and travel times are estimates.
+- Hiding the plant's screens from the builder happens in the browser only. The simulation data is still on the device.
 - No direct link to batching software or GPS; data arrives by API or CSV.
 - The Tally XML has not been imported into a real TallyPrime.
 - The IS 456 and IS 4926 thresholds need a civil engineer's check.
