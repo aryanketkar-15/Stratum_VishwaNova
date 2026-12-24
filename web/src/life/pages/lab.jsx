@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { age, BAYS, clockText, LIMIT, MATERIALS, PROJECT, SUPPLIERS, TRUCK_M3 } from '../store'
+import Advisor from '../parts/advisor'
 import { cause, TARGET } from '../parts/lab-cause'
 import './lab.css'
 
@@ -29,6 +30,8 @@ const nextStep = (t, c) => (t.cube28 == null
   ? `Mark bay ${t.bay} and wait for the 28-day result. ${c.check}.`
   : `Rebound hammer and ultrasonic pulse test on bay ${t.bay}. If low, take core samples. ${c.check}.`)
 
+const CAUSES = ['water added at site', 'concrete poured late', 'batch weights off at the plant', 'cube casting, curing or plant materials']
+
 function Report({ s, close }) {
   const weak = s.trucks.filter((t) => result(t)[0] === 'red')
   return (
@@ -46,7 +49,7 @@ function Report({ s, close }) {
           <section key={t.id}>
             <h3>Truck {t.id}, bay {t.bay}</h3>
             <ul>{chain(s, t).map(([k, v]) => <li key={k}>{k}: {v}</li>)}</ul>
-            <p>Likely cause: {c.name} ({c.confidence.toLowerCase()} confidence, estimate).<br />Next step: {nextStep(t, c)}</p>
+            <p>Likely cause, rule-based: {c.name} ({c.confidence.toLowerCase()} confidence, estimate).<br />Next step: {nextStep(t, c)}</p>
           </section>
         )
       })}
@@ -69,10 +72,17 @@ function Investigation({ s, t, act, go }) {
       </table></div>
       {weak ? (
         <>
-          <h3>Likely cause: {c.name} <span className={`badge ${c.confidence === 'High' ? 'red' : c.confidence === 'Medium' ? 'amber' : 'grey'}`}>{c.confidence} confidence</span></h3>
+          <h3>Rule-based cause: {c.name} <span className={`badge ${c.confidence === 'High' ? 'red' : c.confidence === 'Medium' ? 'amber' : 'grey'}`}>{c.confidence} confidence</span></h3>
           <p>{c.evidence}{c.confidence !== 'Low' && `, about ${c.loss} MPa lost (estimate)`}.</p>
           <p><b>Next step:</b> {nextStep(t, c)}</p>
           <p className="muted">Evidence for an engineer to judge, not proof.</p>
+          <Advisor key={t.id} topic="lab" question={`likely cause for truck ${t.id}`} options={CAUSES}
+            facts={{
+              truck: t.id, cube7DayMPa: t.cube7, min7Day: TARGET[7], cube28DayMPa: t.cube28, min28Day: TARGET[28],
+              records: Object.fromEntries(chain(s, t)), waterAddedAtSiteLitres: t.water, ageAtEndOfPourMin: age(s, t), timeLimitMin: LIMIT,
+              batchedDifferenceFromTargetPct: Object.fromEntries(MATERIALS.map((m) => [m, kg(t, m)[2]])),
+              otherTrucks: s.trucks.filter((x) => x.id !== t.id).map((x) => ({ truck: x.id, waterAddedLitres: x.water, ageAtPourMin: age(s, x), cube7: x.cube7, cube28: x.cube28 })),
+            }} />
           <div className="actions">
             <button className="danger" disabled={t.decision === 'hold'} onClick={() => act('decide', { id: t.id, decision: 'hold', note: `NDT on bay ${t.bay} pending` })}>{t.decision === 'hold' ? 'Payment held' : 'Hold payment for this truck'}</button>
             <button onClick={() => go('billing')}>Open billing</button>

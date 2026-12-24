@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { age, BAYS, LIMIT, MATERIALS, skipTo, strength, tripMinutes } from '../store'
+import Advisor from '../parts/advisor'
 import './quality.css'
 
 const TARGET = 30 // MPa, M30
@@ -53,6 +54,16 @@ function assess(s, t, temp) {
 }
 
 const TONE = { High: 'red', Medium: 'amber', Low: 'green' }
+const OPEN_OPTIONS = ['pour as normal', 'pour this truck first', 'hold and check slump', 'reject the truck']
+const DONE_OPTIONS = ['no action', 'take a separate cube set', 'hold payment for this truck']
+
+function truckFacts(s, { t, end, mpa }, temp) {
+  return {
+    truck: t.id, status: t.status === 'done' ? 'already poured' : t.status, ageMin: age(s, t), pourEndsAtAgeMin: end, timeLimitMin: limitFor(temp), minutesOverTimeLimitAtPourEnd: Math.max(0, end - limitFor(temp)),
+    estimatedStrengthMPa: mpa, targetMPa: TARGET, belowTargetStrength: mpa < TARGET, waterAddedAtSiteLitres: t.water, airTemperatureC: temp, traffic: s.traffic, siteReady: s.siteReady,
+    batchedDifferenceFromTargetPct: Object.fromEntries(MATERIALS.map((m) => [m, Math.round(((t.actual[m] - t.target[m]) / t.target[m]) * 1000) / 10])),
+  }
+}
 
 export default function Quality({ s, act, go }) {
   const [temp, setTemp] = useState(32)
@@ -97,7 +108,7 @@ export default function Quality({ s, act, go }) {
           </div>
           {shown.length === 0 && <p className="muted">No truck at this level.</p>}
           <div className="cases">
-            {shown.map(({ t, level, action, reasons, mpa }) => (
+            {shown.map(({ t, level, action, reasons, mpa, end }) => (
               <article key={t.id} className={`case ${TONE[level]}-edge`}>
                 <header>
                   <h3>Truck {t.id} <small className="code">{t.reg}</small></h3>
@@ -105,7 +116,7 @@ export default function Quality({ s, act, go }) {
                 </header>
                 <p className="muted">Bay {t.bay}, {t.status}. Estimated {mpa} MPa (target {TARGET})</p>
                 <ul>{reasons.map((r) => <li key={r}>{r}</li>)}</ul>
-                <p><b>{action}</b></p>
+                <p>Rule-based action: <b>{action}</b></p>
                 <div className="actions">
                   {t.status === 'gate' && <button onClick={() => go('arrival')}>Open arrival check</button>}
                   {t.status === 'pumping' && <button onClick={() => go('pumping')}>Open pump</button>}
@@ -113,6 +124,10 @@ export default function Quality({ s, act, go }) {
                     ? <span className="badge red">Payment held</span>
                     : <button className="danger" onClick={() => act('decide', { id: t.id, decision: 'hold', note: `quality risk ${level.toLowerCase()}` })}>Hold payment</button>)}
                 </div>
+                <Advisor topic="quality" question={`action for truck ${t.id}`} options={t.status === 'done' ? DONE_OPTIONS : OPEN_OPTIONS}
+                  facts={truckFacts(s, { t, end, mpa }, temp)}
+                  apply={(choice) => choice === DONE_OPTIONS[2] && t.status === 'done' && t.decision !== 'hold' &&
+                    { label: 'Hold payment', run: () => act('decide', { id: t.id, decision: 'hold', note: 'quality check, after AI advice' }) }} />
               </article>
             ))}
           </div>

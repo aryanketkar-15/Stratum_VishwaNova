@@ -1,6 +1,7 @@
-// Developer picks an RMC plant: weighted rule score over our own order history plus market rating.
+// Developer picks an RMC plant: rule-based score over our own order history plus market rating, and an AI second opinion.
 import { useLayoutEffect, useRef, useState } from 'react'
 import { BAYS, SUPPLIERS, TRUCK_M3 } from '../store'
+import Advisor from '../parts/advisor'
 import './supplier.css'
 
 const M3 = BAYS.length * TRUCK_M3
@@ -87,6 +88,27 @@ export default function Supplier({ s, act, party, go }) {
         <button type="button" onClick={() => setWeights(DEFAULTS)}>Reset weights</button>
       </fieldset>
 
+      {party !== 'rmc' && (
+        <section className="card" aria-label="AI advice">
+          <h3>Which supplier?</h3>
+          <Advisor topic="supplier" question="which supplier" options={SUPPLIERS.map((x) => x.name)}
+            facts={{
+              pourM3: M3, weights0to10: Object.fromEntries(FACTORS.map(([k, label]) => [label, weights[k]])),
+              assumedCostOfOneLateTruck: late, assumedCostOfOneFailedTruck: fail,
+              suppliers: SUPPLIERS.map((x) => ({
+                name: x.name, quotePerM3: x.rate / 100, distanceKm: x.km, marketRatingOf5: x.market, cement: x.cement, note: x.note,
+                ...(x.orders
+                  ? { ourOrders: x.orders, onTimePct: x.onTime, cubePassPct: x.pass, waterAddedIncidents: x.waterCalls, estimatedCostWithLateAndFailedTrucks: Math.round(landed(x, late, fail)), estimatedCostAboveTheCheapestOverall: Math.round(landed(x, late, fail) - landed(best, late, fail)) }
+                  : { historyWithUs: 'none' }),
+              })),
+            }}
+            apply={(choice) => {
+              const x = SUPPLIERS.find((y) => y.name === choice)
+              return !locked && x && { label: `Select ${x.name}`, run: () => { act('pickSupplier', { id: x.id }); go('order') } }
+            }} />
+        </section>
+      )}
+
       {!scored && <p className="banner amber" role="status">All weights are 0. Raise at least one to get a ranking.</p>}
       <ol className="supplier-list" ref={list}>
         {ranked.map((x, i) => {
@@ -97,7 +119,7 @@ export default function Supplier({ s, act, party, go }) {
             <li key={x.id} data-id={x.id} className="card">
               <div className="supplier-top">
                 <h3>{i + 1}. {x.name}
-                  {scored && i === 0 && <span className="badge blue">Recommended</span>}
+                  {scored && i === 0 && <span className="badge blue">Top rule-based score</span>}
                   {s.supplier === x.id && <span className="badge green">Selected</span>}
                   {!x.orders && <span className="badge amber">No history with us</span>}
                 </h3>

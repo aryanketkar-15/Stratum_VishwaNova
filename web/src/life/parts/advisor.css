@@ -1,0 +1,4 @@
+.advisor { display: grid; gap: 8px; margin: 12px 0; justify-items: start; }
+.advisor-answer { display: grid; gap: 6px; justify-items: start; overflow-wrap: anywhere; }
+.advisor-answer p, .advisor-answer ul { margin: 0; }
+.advisor-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

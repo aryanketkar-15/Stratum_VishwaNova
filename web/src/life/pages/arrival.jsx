@@ -2,16 +2,22 @@
 import QRCode from 'qrcode'
 import { useEffect, useState } from 'react'
 import { age, BAYS, clockText, LIMIT, MATERIALS, otp, PROJECT, skipTo, SUPPLIERS, TRUCK_M3, tripMinutes } from '../store'
+import CityView from '../parts/city-view'
 import './arrival.css'
 
 const STATUS = { gate: ['At gate', 'blue'], pumping: ['On the pump', 'blue'], done: ['Poured', 'green'] }
 
 export default function Arrival({ s, act, go }) {
   const [picked, setPicked] = useState(null)
+  const [view, setView] = useState('gate')
   const gate = s.trucks.filter((t) => t.status === 'gate')
   // a verified truck stays on screen after it moves on to the pump
   const t = s.trucks.find((x) => x.id === picked && STATUS[x.status]) ?? gate.find((x) => !x.otpOk) ?? gate[0]
   const chips = s.trucks.filter((x) => x.status === 'gate' || x.id === t?.id)
+  const marks = s.trucks.map((x) => ({
+    ...x, on: x.id === t?.id, title: `Truck ${x.id}`,
+    note: `${x.status === 'gate' ? (x.otpOk ? 'Checked in' : 'To check') : x.status === 'pumping' ? 'On the pump' : x.status === 'transit' ? `ETA ${clockText(s.now + Math.ceil((1 - x.progress) * tripMinutes(s)))}` : 'Mixing'} · ${age(s, x)} min old`,
+  }))
 
   return (
     <>
@@ -28,6 +34,12 @@ export default function Arrival({ s, act, go }) {
           {chips.map((x) => <button key={x.id} aria-pressed={x.id === t.id} onClick={() => setPicked(x.id)}>Truck {x.id}<b>{x.otpOk ? 'verified' : 'to check'}</b></button>)}
         </div>
       )}
+
+      <figure className="card arrival-view">
+        <CityView s={s} trucks={marks} view={view} onView={setView} onPick={(id) => STATUS[s.trucks.find((x) => x.id === id)?.status] && setPicked(id)}
+          label="3D view of the site gate" />
+        <figcaption>Barrier {s.trucks.some((x) => x.status === 'gate' && x.otpOk) ? 'open: truck checked in' : gate.length ? 'closed: waiting for the code' : 'closed: no truck waiting'}. Simulated view.</figcaption>
+      </figure>
 
       {t ? <Handover key={t.id} s={s} t={t} act={act} go={go} keep={() => setPicked(t.id)} /> : <Empty s={s} />}
       <Queue s={s} shown={t?.id} />

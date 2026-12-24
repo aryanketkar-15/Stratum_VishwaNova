@@ -12,14 +12,14 @@ import xml.etree.ElementTree as ET
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from . import auth, db, demo, ledger, logic, notify
+from . import ai, auth, db, demo, ledger, logic, notify
 
 log = logging.getLogger("pour")
 version = 0  # bumped on every change; websocket clients watch it (single process)
@@ -352,6 +352,35 @@ def load_detail(load_id: str, user=Depends(current_user)):
         timeline.append({k: e[k] for k in ("type", "source", "actor", "ts", "device_ts", "hash")} | {"data": data})
     return {**public(user, s), "timeline": timeline, "ledger": check,
             "forensics": logic.forensics(s, loads) if user["role"] in MONEY else None}
+
+
+# ---------- advice ----------
+
+MAX_FACTS = 8_000  # characters of JSON; keeps the whole prompt inside the model's context
+
+
+class Ask(Strict):
+    topic: str = Field(max_length=20)
+    facts: dict
+    options: list[Annotated[str, Field(min_length=1, max_length=80)]] = Field(min_length=2, max_length=10)
+
+
+@app.post("/api/advise")
+def advise(body: Ask, user=Depends(current_user)):
+    if body.topic not in ai.PROMPTS:
+        raise HTTPException(422, "Unknown topic")
+    if body.topic in ai.PLANT_ONLY and user["role"] != "plant":
+        raise HTTPException(403, "Your role cannot do this")
+    try:
+        facts = json.dumps(body.facts, allow_nan=False)
+    except ValueError:
+        raise HTTPException(422, "facts: numbers must be finite") from None
+    if len(facts) > MAX_FACTS:
+        raise HTTPException(413, "Too many facts")
+    try:
+        return ai.advise(body.topic, facts, body.options)
+    except ai.Unavailable as e:
+        raise HTTPException(503, str(e)) from None
 
 
 # ---------- writing ----------

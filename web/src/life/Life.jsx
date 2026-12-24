@@ -1,6 +1,6 @@
 // Shell for the live process: stage rail, clock controls, the page for the chosen stage, and the log.
 import { Component, lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react'
-import { act, BAYS, clockText, getLife, money, shortfall, skipTo, STAGES, subscribe, SUPPLIERS } from './store'
+import { act, BAYS, clockText, getLife, logFor, money, shortfall, skipTo, stagesFor, subscribe, SUPPLIERS } from './store'
 import './life.css'
 
 export const useLife = () => useSyncExternalStore(subscribe, getLife)
@@ -74,7 +74,10 @@ export default function Life({ view, role }) {
   const [stage, setStage] = useState(() => sessionStorage.getItem('stage') || 'overview')
   const go = (id) => { sessionStorage.setItem('stage', id); setStage(id) }
   const party = role === 'plant' ? 'rmc' : 'developer'
-  const index = STAGES.findIndex(([id]) => id === stage)
+  const stages = stagesFor(party)
+  // a stage saved by the other role may not exist for this one
+  const current = stages.some(([id]) => id === stage) ? stage : 'overview'
+  const index = stages.findIndex(([id]) => id === current)
   useEffect(() => { window.scrollTo(0, 0) }, [stage])
 
   if (view === 'rmc') return (
@@ -87,26 +90,26 @@ export default function Life({ view, role }) {
   return (
     <div className="life">
       <Controls s={s} />
-      {stage !== 'overview' && <nav className="life-rail" aria-label="Process stages">
-        <button aria-current={stage === 'overview' ? 'step' : undefined} onClick={() => go('overview')}><b>0</b><span>Whole journey</span></button>
-        {STAGES.map(([id, name, owner], i) => (
-          <button key={id} aria-current={stage === id ? 'step' : undefined} onClick={() => go(id)}><b>{i + 1}</b><span>{name}</span><small>{VALUE[id](s) || owner}</small></button>
+      {current !== 'overview' && <nav className="life-rail" aria-label="Process stages">
+        <button aria-current={current === 'overview' ? 'step' : undefined} onClick={() => go('overview')}><b>0</b><span>Whole journey</span></button>
+        {stages.map(([id, name, owner], i) => (
+          <button key={id} aria-current={current === id ? 'step' : undefined} onClick={() => go(id)}><b>{i + 1}</b><span>{name}</span><small>{VALUE[id](s) || owner}</small></button>
         ))}
       </nav>}
       <div className="life-body">
         <div>
-          <div key={stage} className="view">
-            <Page id={stage} s={s} act={act} party={party} go={go} />
+          <div key={current} className="view">
+            <Page id={current} s={s} act={act} party={party} go={go} />
           </div>
-          {stage !== 'overview' && (
+          {current !== 'overview' && (
             <div className="life-next">
-              <button disabled={index <= 0} onClick={() => go(STAGES[index - 1][0])}>Previous stage</button>
-              <button onClick={() => skipTo(stage)}>Fill in up to here</button>
-              <button className="primary" disabled={index === STAGES.length - 1} onClick={() => go(STAGES[index + 1][0])}>Next stage</button>
+              <button disabled={index <= 0} onClick={() => go(stages[index - 1][0])}>Previous stage</button>
+              <button onClick={() => skipTo(current)}>Fill in up to here</button>
+              <button className="primary" disabled={index === stages.length - 1} onClick={() => go(stages[index + 1][0])}>Next stage</button>
             </div>
           )}
         </div>
-        <Log log={s.log} />
+        <Log log={logFor(party, s.log)} />
       </div>
     </div>
   )

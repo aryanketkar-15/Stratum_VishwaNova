@@ -1,11 +1,14 @@
 // Dispatch plan: planned and actual timeline of the six trucks against the 120 minute limit.
 import { BAYS, clockText, CUSTOMERS, DEVELOPER, LIMIT, tripMinutes, TRUCK_M3 } from '../store'
+import Advisor from '../parts/advisor'
 import './dispatch.css'
 
 // the store's batch and pump minutes, plus the 4 minute code check at the gate
 const BATCH = 8, PUMP_MIN = 14, CHECK = 4
 const STEPS = [['batch', 'Batch'], ['travel', 'Travel'], ['wait', 'Wait at gate'], ['pour', 'Pump']]
 const SPREAD = { light: 2, normal: 4, jam: 8 }
+const GAPS = [14, 16, 18, 20, 22, 24, 28]
+const HOLD = 'hold the next batch'
 const pumpOf = (bay) => (bay[0] === 'C' ? 'P2' : 'P1')
 
 function plan(s) {
@@ -112,7 +115,7 @@ export default function Dispatch({ s, act, go }) {
       </div>
 
       <div className="card">
-        <h3>Recommendation <span className="badge grey">Estimate</span></h3>
+        <h3>Rule-based plan <span className="badge grey">Estimate</span></h3>
         {s.pour === 'done' ? <p>All trucks placed. No action.</p> : <>
           {!s.siteReady && <p><span className="badge amber">Hold</span> Hold the next batch: site is not ready.</p>}
           {s.siteReady && hold > 5 && (
@@ -135,6 +138,23 @@ export default function Dispatch({ s, act, go }) {
             <tr><td>Travel, {s.traffic} traffic</td><td>{trip} min, adds {SPREAD[s.traffic]} min to gap</td></tr>
           </tbody>
         </table></div>
+        {s.pour !== 'done' && more && (
+          <Advisor topic="dispatch" question="truck gap or hold" options={[...GAPS.map((n) => `send a truck every ${n} min`), HOLD]}
+            facts={{
+              pour: s.pour === 'on' ? 'running' : 'not started', trucksBatched: s.trucks.length, trucksTotal: BAYS.length, currentGapMin: s.gap,
+              pumpMinPerTruck: PUMP_MIN, pumps: 'two; trucks 1 to 4 use pump 1, trucks 5 and 6 use pump 2', travelMin: trip, traffic: s.traffic, siteReady: s.siteReady,
+              timeLimitMin: LIMIT, pastAverageSiteWaitMin: history, trucksAtGate: atGate.length, longestGateWaitMin: worst?.min ?? null,
+              estimatedGateWaitForNextTruckMin: hold,
+            }}
+            apply={(choice) => {
+              if (choice === HOLD) {
+                const min = hold || 10
+                return s.pour === 'on' && { label: `Hold next batch ${min} min`, run: () => act('set', { values: { nextAt: Math.max(s.nextAt, s.now) + min } }) }
+              }
+              const n = Number(choice.match(/\d+/)[0])
+              return n !== s.gap && { label: `Apply ${n} min gap`, run: () => act('set', { values: { gap: n } }) }
+            }} />
+        )}
         {atGate.some((t) => !t.otpOk) && <button onClick={() => go('arrival')}>Check codes at the gate ({atGate.filter((t) => !t.otpOk).length})</button>}
         {s.log[0]?.text.startsWith('Cannot batch') && <p role="alert"><span className="badge red">Stopped</span> {s.log[0].text}. <button onClick={() => go('procurement')}>Buy material</button></p>}
       </div>

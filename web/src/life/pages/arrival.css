@@ -9,3 +9,6 @@
 .arrival-facts div { border-top: 1px solid var(--line); padding: .5rem 0; }
 .arrival-facts dt { font-size: var(--s1); color: var(--muted); }
 .arrival-facts dd { margin: 0; font-weight: 700; }
+.arrival-view { margin: 0 0 1.25rem; }
+.arrival-view figcaption { margin-top: .5rem; }
+@media (max-width: 500px) { .arrival-view { padding: .75rem; } }

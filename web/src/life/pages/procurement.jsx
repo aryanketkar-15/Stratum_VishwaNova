@@ -1,6 +1,7 @@
-// Buy and receive: quotations, rule-based pick, one-step negotiation, weighbridge receipt and GRN.
+// Buy and receive: quotations, rule-based pick with AI advice, one-step negotiation, weighbridge receipt and GRN.
 import { useState } from 'react'
 import { clockText, shortfall, VENDORS } from '../store'
+import Advisor from '../parts/advisor'
 
 const NAMES = Object.keys(VENDORS)
 const MOISTURE_LIMIT = { cement: 1, sand: 6, aggregate: 2 } // %, admixture is a liquid: not measured
@@ -97,7 +98,7 @@ export default function Screen({ s, act, go }) {
             <tbody>
               {list.map((v) => (
                 <tr key={v.id}>
-                  <td>{v.name}{v === pick && <span className="badge green">Recommended</span>}{v === lowest && <span className="badge grey">Lowest quote</span>}</td>
+                  <td>{v.name}{v === pick && <span className="badge green">Rule-based pick</span>}{v === lowest && <span className="badge grey">Lowest quote</span>}</td>
                   <td>{inr(v.price)}</td>
                   <td>{inr(v.last)}<br /><small>{v.price === v.last ? 'same' : `quote ${v.price > v.last ? 'up' : 'down'} ${inr(Math.abs(v.price - v.last))}`}</small></td>
                   <td>{v.quality} / 100</td>
@@ -111,7 +112,7 @@ export default function Screen({ s, act, go }) {
       </section>
 
       <section className="card">
-        <h3>Why {pick.name}</h3>
+        <h3>Rule-based comparison: {pick.name}</h3>
         <p className="muted">
           {pick === lowest
             ? 'It is the lowest quote and also the lowest after risk.'
@@ -133,6 +134,19 @@ export default function Screen({ s, act, go }) {
             ? `Orders this run: ${history.map((p) => `${p.id} ${p.vendor} at ${inr(p.price)}${p.received ? `, ${kgs(p.measured)} of ${kgs(p.kg)} received` : ', not received'}`).join('; ')}.`
             : `No ${material} orders in this run yet.`}
         </p>
+      </section>
+
+      <section className="card">
+        <h3>Which vendor for {material}?</h3>
+        <Advisor key={material} topic="procurement" question={`which ${material} vendor`} options={list.map((v) => v.name)}
+          facts={{
+            material, shortForThisPourKg: short[material], alreadyOnOrderKg: open,
+            vendors: list.map((v) => ({ name: v.name, pricePerKg: v.price / 100, lastPaidPerKg: v.last / 100, qualityScoreOf100: v.quality, rejectedLots: v.rejected, deliveryDays: v.days })),
+          }}
+          apply={(choice) => {
+            const v = list.find((x) => x.name === choice)
+            return v && v !== vendor && { label: `Use ${v.name} in the order form`, run: () => { setPicked({ ...picked, [material]: v.id }); reset() } }
+          }} />
       </section>
 
       <section className="card">

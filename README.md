@@ -31,6 +31,8 @@ When a load fails, it is compared with other trucks from the same plant, day and
 
 The **Live process** tab walks one M30 slab pour through 12 stages, from choosing a supplier to billing. The RMC plant login (`plant`) also has an **RMC desk** tab. It runs in the browser on made-up data and does not write to the server ledger. Press **Drive itself** to watch it run, or act at each stage.
 
+**Ask AI:** the supplier, order, buying, dispatch, quality and lab screens can ask a local model through [Ollama](https://ollama.com) for a second opinion. The other figures on those screens are fixed rules. The model only suggests; nothing happens until a person presses the button. Install Ollama, then `ollama pull qwen3.5:9b`. Without it, the screens work and say that AI is unavailable. Hosted deploys (the Dockerfile and `render.yaml`) have no Ollama, so **Ask AI** does not work there.
+
 Check the simulation: `cd web && node src/life/store.test.mjs`.
 
 ## Quick start
@@ -111,6 +113,8 @@ Set these as environment variables. [.env.example](.env.example) lists them; the
 | `SECRET_KEY` | Signs logins; 32+ characters, required outside demo mode |
 | `SEED_PASSWORD` | Password for the first users, required outside demo mode |
 | `TELEGRAM_BOT_TOKEN` | Turns on Telegram alerts |
+| `OLLAMA_URL` | Ollama server for **Ask AI**; default `http://127.0.0.1:11434` |
+| `OLLAMA_MODEL` | Model for **Ask AI**; default `qwen3.5:9b` |
 
 **Telegram:** create a bot with [@BotFather](https://t.me/BotFather), set the token and restart. Each user gets a `/start` line from **Settings → Link Telegram**, or **Link Telegram alerts** on the phone screen, and sends it to the bot.
 

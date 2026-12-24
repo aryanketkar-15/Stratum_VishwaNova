@@ -67,6 +67,11 @@ export const STAGES = [
   ['billing', 'Billing', 'Both'],
 ]
 
+// the plant runs every stage; the developer sees only the ones that are theirs to act on or watch
+export const stagesFor = (party) => (party === 'rmc' ? STAGES : STAGES.filter(([, , owner]) => owner !== 'RMC'))
+const PLANT_ONLY = ['Plant', 'Purchase', 'Store'] // log authors the developer never sees
+export const logFor = (party, log) => (party === 'rmc' ? log : log.filter((e) => !PLANT_ONLY.includes(e.who)))
+
 export const fresh = () => ({
   v: 1, now: 0, running: false, auto: false, speed: 2,
   supplier: null, order: 'none', // none → sent → accepted | declined

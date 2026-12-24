@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { BAYS, clockText, CUSTOMERS, DEVELOPER, MATERIALS, MIX, need, PROJECT, PUMP, SUPPLIERS, TRUCK_M3 } from '../store'
+import Advisor from '../parts/advisor'
 
 const M3 = TRUCK_M3 * BAYS.length
 const rupees = (paise) => `₹${Math.round(paise / 100).toLocaleString('en-IN')}`
@@ -19,6 +20,13 @@ function assess(c) {
   ]
   const score = rules.reduce((sum, r) => sum + r[3], 0)
   return { rules, score, level: score >= 5 ? 'High' : score >= 2 ? 'Medium' : 'Low' }
+}
+
+// AI order answers and the terms each one fills into the form: [advance %, credit days]
+const ANSWERS = { accept: [0, 30], 'accept with advance': [30, 15], decline: null }
+const customerFacts = (name) => {
+  const c = CUSTOMERS.find((x) => x.name === name)
+  return { name, ordersWithUs: c.orders, volumeM3: c.volume, paysInDays: c.payDays, creditTermDays: c.termDays, daysPaidAfterTerm: Math.max(0, c.payDays - c.termDays), overdue: c.overdue / 100, disputes: c.disputes, siteWaitMinPerTruck: c.siteWait }
 }
 
 const Badge = ({ tone, children }) => <span className={`badge ${tone}`}>{children}</span>
@@ -45,7 +53,7 @@ function Developer({ s, act, go }) {
           {s.order === 'none' && !supplier && <button className="primary" onClick={() => go('supplier')}>Choose supplier</button>}
           {s.order === 'none' && supplier && <button className="primary" onClick={() => act('sendOrder')}>Send order</button>}
           {s.order === 'declined' && <button className="primary" onClick={() => { act('withdrawOrder'); go('supplier') }}>Withdraw and choose another supplier</button>}
-          {s.order === 'accepted' && <button onClick={() => go('materials')}>Open material plan</button>}
+          {s.order === 'accepted' && <button onClick={() => go('transit')}>Track trucks</button>}
         </div>
       </div>
 
@@ -102,18 +110,24 @@ function Decision({ s, act, go }) {
   return (
     <div className="card">
       <h2>Order from {DEVELOPER}<Badge tone={STATUS[s.order][1]}>{s.order === 'sent' ? 'Needs answer' : STATUS[s.order][0]}</Badge></h2>
-      <p>{PROJECT}: M30, {M3} m³, {rupees(value)}. Risk<Badge tone={TONE[risk.level]}>{risk.level}</Badge></p>
+      <p>{PROJECT}: M30, {M3} m³, {rupees(value)}. Rule-based risk<Badge tone={TONE[risk.level]}>{risk.level}</Badge></p>
       {s.order === 'sent' ? (
         <form onSubmit={submit}>
           <div className="grid">
             <label>Advance (%)<input type="number" min="0" max="100" required value={advance} onChange={(e) => setAdvance(e.target.value)} /></label>
             <label>Credit period (days)<input type="number" min="0" max="90" required value={days} onChange={(e) => setDays(e.target.value)} /></label>
           </div>
-          <p className="muted">Suggested for {risk.level.toLowerCase()} risk: {TERMS[risk.level].advance}% advance, {TERMS[risk.level].days} days credit. Advance now: {rupees(value * advance / 100)}.</p>
+          <p className="muted">Rule-based terms for {risk.level.toLowerCase()} risk: {TERMS[risk.level].advance}% advance, {TERMS[risk.level].days} days credit. Advance now: {rupees(value * advance / 100)}.</p>
           <div className="actions">
             <button type="submit" className="primary">Accept with these terms</button>
             <button type="button" className="danger" onClick={() => act('answerOrder', { accept: false })}>Decline</button>
           </div>
+          <Advisor topic="order" question="accept this order" options={Object.keys(ANSWERS)} facts={{ orderValue: value / 100, volumeM3: M3, customer: customerFacts(DEVELOPER) }}
+            apply={(choice) => {
+              if (choice === 'decline') return { label: 'Decline the order', run: () => act('answerOrder', { accept: false }) }
+              const [a, d] = ANSWERS[choice]
+              return { label: `Fill in ${a}% advance, ${d} days credit`, run: () => { setAdvance(a); setDays(d) } }
+            }} />
         </form>
       ) : (
         <>
@@ -165,14 +179,15 @@ function Rmc({ s, act, go }) {
 
 export default function Order({ s, act, party, go }) {
   const [side, setSide] = useState(party)
+  // the developer never sees the plant's view of customers
   const View = side === 'rmc' ? Rmc : Developer
   return (
     <>
       <div className="head"><h2>Order and acceptance</h2></div>
-      <div className="chips" role="group" aria-label="Show side">
+      {party === 'rmc' && <div className="chips" role="group" aria-label="Show side">
         <button aria-pressed={side === 'developer'} onClick={() => setSide('developer')}>Developer</button>
         <button aria-pressed={side === 'rmc'} onClick={() => setSide('rmc')}>RMC</button>
-      </div>
+      </div>}
       <View s={s} act={act} go={go} />
     </>
   )
