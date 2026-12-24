@@ -96,7 +96,7 @@ export default function Supplier({ s, act, party, go }) {
               pourM3: M3, weights0to10: Object.fromEntries(FACTORS.map(([k, label]) => [label, weights[k]])),
               assumedCostOfOneLateTruck: late, assumedCostOfOneFailedTruck: fail,
               suppliers: SUPPLIERS.map((x) => ({
-                name: x.name, quotePerM3: x.rate / 100, distanceKm: x.km, marketRatingOf5: x.market, cement: x.cement, note: x.note,
+                name: x.name, quotePerM3: x.rate / 100, distanceKm: x.km, marketRatingOf5: x.market, ...(party === 'rmc' && { cement: x.cement, note: x.note }),
                 ...(x.orders
                   ? { ourOrders: x.orders, onTimePct: x.onTime, cubePassPct: x.pass, waterAddedIncidents: x.waterCalls, estimatedCostWithLateAndFailedTrucks: Math.round(landed(x, late, fail)), estimatedCostAboveTheCheapestOverall: Math.round(landed(x, late, fail) - landed(best, late, fail)) }
                   : { historyWithUs: 'none' }),
@@ -133,7 +133,7 @@ export default function Supplier({ s, act, party, go }) {
               <dl className="supplier-facts">
                 <div><dt>Quote</dt><dd>{rs(x.rate / 100)} per m³<small>{rs((x.rate / 100) * M3)} for {M3} m³</small></dd></div>
                 <div><dt>With late and failed trucks (estimate)</dt><dd>{cost == null ? 'Unknown' : rs(cost)}<small>{cost == null ? 'No orders with us' : x.id === best.id ? 'Lowest of those with history' : `${rs(extra)} more than ${best.name}`}</small></dd></div>
-                <div><dt>Cement in plant silos</dt><dd>{x.cement}<small>{x.note}</small></dd></div>
+                {party === 'rmc' && <div><dt>Cement in plant silos</dt><dd>{x.cement}<small>{x.note}</small></dd></div>}
               </dl>
               {x.rate === CHEAPEST && x.id !== best.id && (
                 <p className="banner amber">Cheapest quote, not the best value: saves {rs(((best.rate - x.rate) / 100) * M3)} on the quote, but costs an estimated {rs(extra)} more than {best.name} overall.</p>

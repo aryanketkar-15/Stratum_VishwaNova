@@ -65,14 +65,14 @@ function Eta({ s, rows, followed, km }) {
   )
 }
 
-export default function Transit({ s, act, go }) {
+export default function Transit({ s, act, party, go }) {
   const [follow, setFollow] = useState(null)
   const [view, setView] = useState('route')
   const supplier = SUPPLIERS.find((x) => x.id === s.supplier)
   const km = supplier?.km ?? 14
   const trip = tripMinutes(s)
   const rows = forecast(s)
-  const notes = advice(s, rows)
+  const notes = advice(s, rows).filter((n) => party === 'rmc' || n.key !== 'gap')
   const followed = rows.some((r) => r.t.id === follow && r.t.status !== 'done') ? follow : null
   const marks = rows.map(({ t, eta, age: mins }) => ({
     ...t, on: t.id === followed, title: `Truck ${t.id}`,

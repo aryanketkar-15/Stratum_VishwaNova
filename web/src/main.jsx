@@ -58,6 +58,13 @@ function App() {
   )
 }
 
+window.addEventListener('vite:preloadError', (e) => {
+  if (Date.now() - Number(sessionStorage.getItem('reloaded')) < 10000) return // still failing: show the error
+  e.preventDefault()
+  sessionStorage.setItem('reloaded', Date.now())
+  location.reload()
+})
+
 createRoot(document.getElementById('root')).render(<App />)
 
 // keep the app opening without signal (needs HTTPS or localhost; not used on the dev server)

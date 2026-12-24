@@ -65,7 +65,7 @@ function truckFacts(s, { t, end, mpa }, temp) {
   }
 }
 
-export default function Quality({ s, act, go }) {
+export default function Quality({ s, act, party, go }) {
   const [temp, setTemp] = useState(32)
   const [pick, setPick] = useState('All')
   const limit = limitFor(temp)
@@ -87,7 +87,7 @@ export default function Quality({ s, act, go }) {
         </label>
       </div>
 
-      {s.trucks.length < BAYS.length && (
+      {party === 'rmc' && s.trucks.length < BAYS.length && (
         <section className="card" aria-label="Before the next truck">
           <h3>Before truck {s.trucks.length + 1} <span className={`badge ${nextEnd > limit || !s.siteReady ? 'red' : limit - nextEnd < 30 || temp > HOT ? 'amber' : 'green'}`}>{nextEnd > limit || !s.siteReady ? 'Do not batch' : limit - nextEnd < 30 || temp > HOT ? 'Batch with care' : 'Clear to batch'}</span></h3>
           <p>Mix {MIXING} + trip {tripMinutes(s)} + pump {PUMPING} = {nextEnd} min of {limit} allowed (estimate, {s.traffic} traffic). Site {s.siteReady ? 'ready' : 'not ready'}.</p>
