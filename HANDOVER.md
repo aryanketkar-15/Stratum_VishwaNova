@@ -494,6 +494,12 @@ Before real use: remove `DEMO_MODE`, start with an empty database, set `SECRET_K
 - A record flagged as tampered cannot be released in the app.
 - A believable but false device time is not detected; a repeated batch with changed weights and time is not detected.
 - One server process: a few sites, not thousands of trucks a day.
+- **Live process** is made-up data in one browser: two devices cannot share a pour, and strength and travel times are estimates.
+- In **Live process**, a truck released early stays payable even if its 28-day test then fails (open decision, section 17).
+- "Ask AI" can be wrong. Its checks catch invented large figures, not wrong wording.
+- The screens have no automated tests.
+- Demo mode has a public password, so never put real data in a demo copy.
+- The **Whole journey** animation uses Remotion, which needs a paid licence above a very small team size.
 - `/api/state` rebuilds all loads each call: fine up to a few thousand loads (marked `shortcut:` in code). One database connection per request.
 
 ---
