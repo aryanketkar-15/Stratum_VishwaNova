@@ -68,7 +68,7 @@ function Money({ value }) {
     })
     return () => cancelAnimationFrame(frame)
   }, [value])
-  return <strong><span aria-hidden="true">{rupees(shown)}</span><span className="sr-only">{rupees(value)}</span></strong>
+  return <strong className="mono-num"><span aria-hidden="true">{rupees(shown)}</span><span className="sr-only">{rupees(value)}</span></strong>
 }
 
 // one dominant figure, then how the delivered value splits
@@ -77,12 +77,23 @@ export function Totals({ totals }) {
   const parts = [['payable', 'Safe to pay', 'green'], ['held', 'Held', 'red'], ['pending', 'Waiting for test', 'blue']]
   return (
     <section className="money" aria-label="Payment totals">
-      <div className="lead"><span>Safe to pay</span><Money value={totals.payable} /><span>of {rupees(all)} delivered</span></div>
-      <div>
+      <div className="lead">
+        <span className="eyebrow">Safe to pay</span>
+        <Money value={totals.payable} />
+        <small className="mono-num">of {rupees(all)} delivered</small>
+      </div>
+      <div className="money-split">
         <div className="bar-h" aria-hidden="true">
           {parts.map(([key, , colour]) => totals[key] > 0 && <span key={key} className={colour} style={{ flexGrow: totals[key] }} />)}
         </div>
-        <dl>{parts.slice(1).map(([key, label, colour]) => <div key={key} className={colour}><dt>{label}</dt><dd><Money value={totals[key]} /></dd></div>)}</dl>
+        <dl>
+          {parts.slice(1).map(([key, label, colour]) => (
+            <div key={key} className={colour}>
+              <dt><i aria-hidden="true" />{label}</dt>
+              <dd><Money value={totals[key]} /></dd>
+            </div>
+          ))}
+        </dl>
       </div>
     </section>
   )

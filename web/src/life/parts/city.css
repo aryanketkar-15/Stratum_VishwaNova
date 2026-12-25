@@ -1,16 +1,45 @@
 .city-controls { margin-bottom: .75rem; }
 .city-stage { position: relative; }
-.city-canvas { position: relative; width: 100%; aspect-ratio: 16 / 9; max-height: 68svh; overflow: hidden; border-radius: 6px; isolation: isolate; }
+.city-canvas {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 68svh;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--sheet);
+  isolation: isolate;
+}
 .city-canvas canvas { display: block; width: 100%; height: 100%; touch-action: pan-y; cursor: grab; }
 .city-canvas canvas:active { cursor: grabbing; }
 .city-labels { position: absolute; inset: 0; pointer-events: none; }
-.city-labels .city-tag { position: absolute; left: 0; top: 0; visibility: hidden; display: block; margin: 0; padding: .15rem .45rem; min-height: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; color: var(--ink); font: inherit; font-size: var(--s1); line-height: 1.25; text-align: center; white-space: nowrap; }
+.city-labels .city-tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  visibility: hidden;
+  display: block;
+  margin: 0;
+  padding: .25rem .55rem;
+  min-height: 0;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  box-shadow: 0 4px 14px rgb(22 29 41 / .08);
+  color: var(--ink);
+  font: inherit;
+  font-size: .75rem;
+  line-height: 1.25;
+  text-align: center;
+  white-space: nowrap;
+}
 .city-labels button.city-tag { pointer-events: auto; cursor: pointer; }
 .city-labels .city-tag b, .city-labels .city-tag small { display: block; }
-.city-labels .city-tag b { font-weight: 700; }
-.city-labels .city-tag small { font-size: var(--s1); color: var(--muted); }
-.city-labels .city-tag.on { border: 2px solid var(--accent); }
-.city-labels .city-tag.place { font-weight: 700; }
+.city-labels .city-tag b { font-weight: 700; font-family: var(--font-mono); }
+.city-labels .city-tag small { font-size: .75rem; color: var(--muted); }
+.city-labels .city-tag.on { border: 1.5px solid var(--accent); box-shadow: 0 6px 18px rgb(31 79 216 / .14); }
+.city-labels .city-tag.place { font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: .04em; font-family: var(--font-mono); }
 @media (max-width: 500px) {
   .city-canvas { aspect-ratio: 4 / 5; }
   .city-labels .city-tag small { display: none; }

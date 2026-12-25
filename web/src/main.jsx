@@ -1,8 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { api, session } from './api'
-import '@fontsource/dm-sans/latin-500.css'
-import '@fontsource/dm-sans/latin-700.css'
 import { Scene } from './Journey'
 import { Guard } from './ui'
 import './styles.css'

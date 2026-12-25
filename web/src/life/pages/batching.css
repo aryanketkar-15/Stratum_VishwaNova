@@ -1,6 +1,19 @@
 .batching-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 1.25rem; align-items: start; }
 .batching-layout > * { min-width: 0; }
-.batching-canvas { position: relative; height: clamp(18rem, 58svh, 34rem); cursor: grab; }
+.batching-canvas {
+  position: relative;
+  height: clamp(18rem, 58svh, 34rem);
+  cursor: grab;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background-color: var(--sheet);
+  background-image:
+    linear-gradient(to right, rgb(22 29 41 / .055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(22 29 41 / .055) 1px, transparent 1px),
+    linear-gradient(to right, rgb(22 29 41 / .028) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(22 29 41 / .028) 1px, transparent 1px);
+  background-size: 120px 120px, 120px 120px, 24px 24px, 24px 24px;
+}
 .batching-canvas canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .batching-figures { margin: 0; }
 .batching-figures div { display: flex; justify-content: space-between; gap: 1rem; padding: .5rem 0; border-top: 1px solid var(--line); }

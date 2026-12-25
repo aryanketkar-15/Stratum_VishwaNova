@@ -59,24 +59,26 @@ export default function Overview({ s, party, go }) {
         {stages.map(([key, label], i) => (
           <li key={key}>
             <button aria-current={i === step ? 'step' : undefined} onClick={() => jump(i)}>
-              <b>{i + 1}{SCENES[key].done(s) ? ' ✓' : ''}</b><span>{label}</span>
+              <b>{String(i + 1).padStart(2, '0')}{SCENES[key].done(s) ? ' ✓' : ''}</b><span>{label}</span>
               {SCENES[key].done(s) && <span className="sr-only">, done</span>}
             </button>
           </li>
         ))}
       </ol>
 
-      <div className="card">
+      <div className="card overview-card">
         <div className="overview-title">
-          <h3>{step + 1}. {name}<span className="badge grey">{owner}</span><span className={`badge ${scene.done(s) ? 'green' : 'amber'}`}>{scene.done(s) ? 'Done' : 'Not complete'}</span></h3>
+          <h3><span className="eyebrow">Step {String(step + 1).padStart(2, '0')} / {String(stages.length).padStart(2, '0')}</span>{name}<span className="badge grey">{owner}</span><span className={`badge ${scene.done(s) ? 'green' : 'amber'}`}>{scene.done(s) ? 'Done' : 'Not complete'}</span></h3>
           {!scene.done(s) && s.order !== 'declined' && <button onClick={() => skipTo(id)}>Fill in up to here</button>}
         </div>
 
-        <Player
-          ref={player} component={Journey} inputProps={inputProps} durationInFrames={LAST + 1} fps={FPS}
-          compositionWidth={640} compositionHeight={360} style={{ width: '100%', maxWidth: 'calc(46svh * 16 / 9)', margin: '0 auto' }}
-          initialFrame={still ? SEG - 1 : 0} autoPlay={!still} loop clickToPlay={false} numberOfSharedAudioTags={0}
-        />
+        <div className="overview-stage blueprint-grid">
+          <Player
+            ref={player} component={Journey} inputProps={inputProps} durationInFrames={LAST + 1} fps={FPS}
+            compositionWidth={640} compositionHeight={360} style={{ width: '100%', maxWidth: 'calc(48svh * 16 / 9)', margin: '0 auto' }}
+            initialFrame={still ? SEG - 1 : 0} autoPlay={!still} loop clickToPlay={false} numberOfSharedAudioTags={0}
+          />
+        </div>
 
         <div className="overview-controls">
           <button disabled={step === 0} onClick={() => jump(step - 1)}>Back</button>

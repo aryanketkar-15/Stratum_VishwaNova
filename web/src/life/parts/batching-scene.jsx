@@ -44,7 +44,13 @@ export function createScene(host, onPick) {
   const mats = {}
   const mat = (color, opacity = 1) => (mats[color + opacity] ??= new THREE.MeshStandardMaterial(
     { color, roughness: 0.75, metalness: 0.05, transparent: opacity < 1, opacity, depthWrite: opacity >= 1, side: opacity < 1 ? THREE.DoubleSide : THREE.FrontSide }))
-  const steel = '#dde1e8', frame = '#525c6e', dark = '#101828', accent = '#2f56d6', sandC = '#d3ad6b', stoneC = '#7b8496', cementC = '#9aa4b8'
+  const css = getComputedStyle(document.documentElement)
+  const token = (name, fallback) => css.getPropertyValue(name).trim() || fallback
+  const steel = token('--line', '#d8d4ca'), frame = token('--muted', '#5a616d'), dark = token('--ink', '#161d29'), accent = token('--accent', '#1f4fd8')
+  const sandC = '#d3ad6b', stoneC = '#7b8496', cementC = '#9aa4b8'
+  const grid = new THREE.GridHelper(32, 32, token('--paper-grid-major', '#e5e1d8'), token('--paper-grid', '#efece6'))
+  grid.position.y = -0.02
+  scene.add(grid)
 
   const mesh = (parent, geometry, color, x = 0, y = 0, z = 0, opacity = 1) => {
     const m = new THREE.Mesh(geometry, mat(color, opacity))

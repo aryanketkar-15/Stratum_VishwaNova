@@ -281,9 +281,10 @@ export function Orders({ state, role, refresh }) {
             ))}
           </div>
           <aside className="quote" aria-label="Price check">
-            <span>One 6 m³ truck with 1 pump hour</span>
-            <strong>{rupees(6 * (Number(po.rate_paise) || 0) + (Number(po.pump_rate_paise) || 0))}</strong>
-            <span>Warns after {po.time_limit_min || '-'} min. Strength target {po.fck || '-'} MPa.</span>
+            <span className="eyebrow">Price check</span>
+            <span className="muted">One 6 m³ truck with 1 pump hour</span>
+            <strong className="mono-num">{rupees(6 * (Number(po.rate_paise) || 0) + (Number(po.pump_rate_paise) || 0))}</strong>
+            <span className="muted mono-num">Warns after {po.time_limit_min || '-'} min · target {po.fck || '-'} MPa</span>
             <button className="primary" disabled={busy}>Save order</button>
           </aside>
         </form>

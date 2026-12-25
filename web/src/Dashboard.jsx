@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { api, clock, rupees, statusOf, useLive } from './api'
 import { ConfirmButton, Modal } from './Dialog'
-import Journey from './Journey'
+import { JourneyCanvas, JourneyRail, useJourneyState } from './Journey'
 import { Alerts, Disputes, Labels, Orders, Payments, Settings, Suppliers, Trucks } from './Pages'
 import { Badge, ErrorText, Guard, Totals, useAction } from './ui'
 
@@ -47,6 +47,7 @@ function PourMap({ state, open, go, role }) {
   // one map per floor: default to the floor of the newest truck
   const projects = [...new Set(state.loads.map((l) => l.po.project))]
   const [chosen, setChosen] = useState('')
+  const journey = useJourneyState()
   const project = projects.includes(chosen) ? chosen : projects.at(-1)
   const here = state.loads.filter((l) => l.po.project === project)
   const bays = state.bays.map((bay) => {
@@ -55,21 +56,32 @@ function PourMap({ state, open, go, role }) {
   })
   const coming = state.loads.filter((l) => !l.check && !l.rejected)
   return (
-    <>
-      {state.missing_loads?.length > 0 && <div className="attention red" role="alert"><p>Records deleted or damaged in the database: {state.missing_loads.join(', ')}. Restore them from a backup before paying.</p></div>}
-      {state.damaged_records?.length > 0 && <div className="attention red" role="alert"><p>Cannot be read from the database: {state.damaged_records.join(', ')}. Save the order again or restore a backup.</p></div>}
-      <Attention loads={state.loads} open={open} role={role} />
-      {state.totals && <Totals totals={state.totals} />}
-      <h2>{project || 'Pour zones'}</h2>
-      {projects.length > 1 && <label>Floor<select value={project} onChange={(e) => setChosen(e.target.value)}>{projects.map((p) => <option key={p}>{p}</option>)}</select></label>}
-      <Journey bays={bays} loads={here} totals={state.totals} open={open} />
-      <section className="card"><h2>Trucks not yet poured</h2>
-        {coming.length
-          ? <ul className="coming">{coming.map((l) => <li key={l.id}><button className="link code" onClick={() => open(l.id)}>{l.truck}</button><span>{l.age_min} of {l.po.time_limit_min} min{l.risk === 'over' ? ', overdue' : l.risk === 'soon' ? ', due soon' : ''}</span><Badge status={l.status} /></li>)}</ul>
-          : <p className="muted">Every truck has been checked at site.</p>}
-        <button onClick={() => go('trucks')}>See all trucks</button>
+    <div className="split-shell">
+      <aside className="split-rail" aria-label="Pour details and actions">
+        {state.missing_loads?.length > 0 && <div className="attention red" role="alert"><p>Records deleted or damaged in the database: {state.missing_loads.join(', ')}. Restore them from a backup before paying.</p></div>}
+        {state.damaged_records?.length > 0 && <div className="attention red" role="alert"><p>Cannot be read from the database: {state.damaged_records.join(', ')}. Save the order again or restore a backup.</p></div>}
+        <Attention loads={state.loads} open={open} role={role} />
+        {state.totals && <Totals totals={state.totals} />}
+        <div className="floor-head">
+          <div>
+            <span className="eyebrow">Active floor</span>
+            <h2>{project || 'Pour zones'}</h2>
+          </div>
+          {projects.length > 1 && <label className="floor-pick"><span className="sr-only">Floor</span><select value={project} onChange={(e) => setChosen(e.target.value)}>{projects.map((p) => <option key={p}>{p}</option>)}</select></label>}
+        </div>
+        <JourneyRail {...journey} bays={bays} loads={here} totals={state.totals} open={open} />
+        <section className="card rail-coming">
+          <h3>Trucks not yet poured</h3>
+          {coming.length
+            ? <ul className="coming">{coming.map((l) => <li key={l.id}><button className="link code" onClick={() => open(l.id)}>{l.truck}</button><span className="mono-num">{l.age_min} / {l.po.time_limit_min} min{l.risk === 'over' ? ', overdue' : l.risk === 'soon' ? ', due soon' : ''}</span><Badge status={l.status} /></li>)}</ul>
+            : <p className="muted">Every truck has been checked at site.</p>}
+          <button onClick={() => go('trucks')}>See all trucks</button>
+        </section>
+      </aside>
+      <section className="split-canvas" aria-label="Architectural pour map">
+        <JourneyCanvas {...journey} bays={bays} loads={here} totals={state.totals} open={open} />
       </section>
-    </>
+    </div>
   )
 }
 
@@ -218,7 +230,7 @@ export default function Dashboard({ role, signOut }) {
         <button onClick={signOut}>Sign out</button>
       </header>
       {(offline || error) && <div className="banner amber">{error || 'No connection. Showing the last data received.'}</div>}
-      <main id="content" tabIndex={-1}>
+      <main id="content" tabIndex={-1} className={current === 'map' ? 'main-split' : undefined}>
         <h1 className="sr-only">{tabs[current]}</h1>
         <div key={current} className="view">
         {current === 'map' && <PourMap state={state} open={setSelected} go={go} role={role} />}

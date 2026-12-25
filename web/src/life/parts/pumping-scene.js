@@ -38,6 +38,11 @@ export function createScene(host, { onPick, onLayout }) {
   }
   const box = (p, m, at, size) => add(p, unitBox, m, at, size)
 
+  // architectural drafting grid beneath the slab deck
+  const datum = new THREE.GridHelper(24, 24, colour('--paper-grid-major'), colour('--paper-grid'))
+  datum.position.y = -2.42
+  scene.add(datum)
+
   // floor deck on columns
   box(scene, paint.deck, [0, -0.2, 0], [13, 0.4, 8.8])
   for (const x of [-6.2, -2.1, 2.1, 6.2]) for (const z of [-4.1, 0, 4.1]) box(scene, paint.edge, [x, -1.4, z], [0.35, 2, 0.35])

@@ -32,8 +32,9 @@ export function createCity(host, { view = 'route', onPick } = {}) {
   const routeColour = { light: token('--ok', '#12805c'), normal: accent, jam: token('--bad', '#c8372d') }
 
   const scene = new THREE.Scene()
-  scene.background = new THREE.Color('#eef1f5')
-  scene.fog = new THREE.Fog('#eef1f5', 230, 520)
+  const paper = token('--sheet', '#f7f5f0')
+  scene.background = new THREE.Color(paper)
+  scene.fog = new THREE.Fog(paper, 230, 520)
   const camera = new THREE.PerspectiveCamera(34, 1, 1, 600)
   scene.add(new THREE.HemisphereLight('#ffffff', '#aab2c0', 2.1))
   const sun = new THREE.DirectionalLight('#ffffff', 1.3)
