@@ -72,7 +72,7 @@ State described: branch `feature/lifecycle`, 25 December 2026.
 
 ## C. Technical details
 
-The rest of this document (sections 1 to 20; section 20 is the in-depth "how and why") is the technical side.
+The rest of this document (sections 1 to 21; section 20 is the in-depth "how and why", section 21 describes every screen) is the technical side.
 
 ---
 
@@ -681,3 +681,54 @@ One sample can speak for several trucks, so the server writes a `cube` event on 
 | Simulation in the browser, apart from the real record | Build the full lifecycle fast without risking the tested ledger | No real privacy between roles there, and no sharing across devices |
 | AI only suggests | A model can invent figures; money must follow fixed rules | Less automation |
 | No external assets | Works offline and allows a strict security policy | 3D and maps are drawn by hand |
+
+---
+
+## 21. Every screen: what it shows
+
+Which tabs a login gets: `builder` and `plant` see all of them (the plant also has **RMC desk**); `qa` and `accounts` see all except **Orders**; `site` and `lab` get only their phone screen. A plant sees only its own trucks.
+
+### 21.1 Sign in
+An isometric drawing of a floor being poured beside a username and password form.
+
+### 21.2 Real record: dashboard tabs
+
+| Screen | What is shown | What you can do |
+| --- | --- | --- |
+| **Pour map** | One banner for the most urgent thing; money: safe to pay, held, waiting for test; a building drawing in six phases (mixed, on the road, gate check, pour, cube test, payment) with a short finding for each; six bays A1 to C2 coloured and labelled by status; trucks not yet poured with their age | Choose a floor, step or play the phases, open a truck from a bay or the list |
+| **Truck record** (side drawer) | Truck, plant, grade, volume, lot, bay; amount split into concrete, pump, waiting; suspected cause, confidence, strength chart against similar trucks, next step; recorded findings (machine or declared); full history with time, person, photo and hash; whether the record is verified | Confirm a hold, release, keep held (builder, qa); reply (plant); run the tamper test (builder, qa) |
+| **Trucks** | Every truck as a timeline on the same scale: at plant, on road, at gate, with the time limit marked; status and amount | Filter: all, not poured, needs action, cleared; open a truck |
+| **Payments** | Money totals; the bill as blocks, one per truck, sized by value; table of safe, held and waiting per truck | Open a truck; export safe payments to Tally (builder, accounts) |
+| **Disputes** | A case card per problem truck: result against target, small bay map, plant's reply, amount at stake | Open the truck |
+| **Suppliers** | Per plant: pass rate, samples tested, average gate wait, late and held trucks | Compare only |
+| **Orders** (builder, plant) | CSV import of batches and an example file; the order terms form with a live price check | Import CSV; save order terms (builder) |
+| **QR labels** | One label per truck still waiting for a result, used for the truck and its cubes | Print |
+| **Alerts** | Messages by day, newest first, with who each is for | Filter by role; open the truck |
+| **Settings** | Tamper checkpoint, Telegram link, demo data reset | Save checkpoint (builder, qa, plant); get Telegram code; reset (builder) |
+
+### 21.3 Phone screens
+
+| Screen | What is shown | What you can do |
+| --- | --- | --- |
+| **Site check** (`site`) | Language choice (English, Hindi, Marathi), trucks waiting, unsent and refused entries, a minutes-since-mixing timer with green, amber or red | Scan the QR or pick a truck; enter slump, water added, bay, pump hours, photo; give a reason if warned; accept or refuse |
+| **Lab result** (`lab`) | Delivered trucks still needing a test | Pick 7 or 28 days, enter three readings and a photo; location is added if allowed |
+
+### 21.4 Live process (simulation)
+Around every stage: a clock with run, pause, speed, **Drive itself** and **Start over**; the stage list with a live figure under each name; an activity log that can be filtered by who did it; previous, next and **Fill in up to here**.
+
+| Screen | What is shown | What you can do |
+| --- | --- | --- |
+| **Whole journey** | The stages as an animation with the current figures and whether each is done | Play, pause, step, scrub, open a stage |
+| **Choose supplier** | Three suppliers ranked by score; quote, estimated cost including late and failed trucks, evidence table behind each score (plant also sees cement source and fleet) | Change weights, ask AI, select (developer) |
+| **Order and acceptance** | Developer: order summary, mix design, bays and pumps, status. Plant: the order, customer payment history, risk points and why | Send or withdraw; plant sets advance and credit days, accepts or declines |
+| **Material plan** (plant) | Silos, tank and stockpiles drawn with stock and need; table of required, on hand, on order, balance; a hand-estimate check | Try volume and wastage; go to buying |
+| **Buy and receive** (plant) | Quotes against last price, quality, rejected lots, delivery days; cost after risk; deliveries and goods receipt notes | Negotiate once, order, weigh and check moisture, view receipt |
+| **Dispatch plan** (plant) | Planned and actual timeline of six trucks against the 120 minute limit; recommended gap with its evidence | Set gap, traffic, site ready; start the pour; hold the next batch |
+| **Batching** (plant) | 3D plant with silos, bins, mixer and truck; target against actual weight per material per truck; totals used and left | Turn the view, pick camera and parts, choose a truck |
+| **Quality risk** | Each truck's risk level, reasons and action; estimated strength curve (plant also sees the go-ahead for the next batch) | Set air temperature, filter, try delay and water, hold payment (builder, qa) |
+| **Live transport** | 3D city with trucks on the route; ETA, age, simulated speed and drum speed | Follow a truck, view route or gate, zoom, set traffic |
+| **Arrival check** | 3D gate with barrier; driver's phone with QR and code; engineer's phone; delivery ticket; trucks arriving next | Enter the code, mark the site ready or not |
+| **Pump to slab** | 3D floor with six bays and two pumps; fill level per bay; which truck and pump fed it; water added | Pick a bay; add water after seeing the estimated loss and confirming |
+| **Lab and investigation** | Floor plan of results; 7 and 28 day values; for a weak truck the chain of evidence and likely cause | Record tests, choose a truck, hold payment (builder, qa), print report |
+| **Billing** | Ordered, batched, delivered, poured and billed quantity and money; safe, held, pending; one line per truck (plant also sees material cost and margin) | Release or hold with a note (builder, qa); export CSV |
+| **RMC desk** (plant tab) | Decisions waiting, stock, production against target, fleet, quality flags, customers and money due | Act on a decision or open its stage |
