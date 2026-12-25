@@ -23,8 +23,9 @@ When a load fails, it is compared with other trucks from the same plant, day and
 - Pour map: a building view in six phases, with each bay coloured by status
 - Trucks, payments, disputes, supplier scorecard, order terms, QR labels and alerts
 - Warnings near the delivery time limit, and on weak 7-day results
-- Tamper-evident history: each entry is SHA-256 chained to the one before
-- Phone screens in English, Hindi and Marathi that queue entries without signal
+- Tamper-evident history: each entry is SHA-256 chained to the one before. Every read checks it, and a truck whose record was changed is held and left out of the Tally file
+- Guards against billing tricks: impossible device times, backdated arrivals, repeated batches and trucks beyond the ordered volume
+- Phone screens in English, Hindi and Marathi that queue entries without signal, also when a sign-in expires
 - Telegram alerts (optional) and Tally XML export
 
 ## Live process (simulation)
@@ -44,9 +45,11 @@ The **Live process** tab follows one M30 slab of 36 m³, six trucks, from choosi
 | 9 | Arrival check | Gate code and barrier | Yes | Yes |
 | 10 | Pump to slab | 3D slab, pumps and added water | Yes | Yes |
 | 11 | Lab and investigation | Cube tests, floor plan, likely cause | Yes | Yes |
-| 12 | Billing | Release or hold each truck, export CSV | Yes | Yes |
+| 12 | Billing | See each truck's bill, export CSV; `builder` and `qa` release or hold | Yes | View only |
 
 The plant also has an **RMC desk** tab: decisions waiting, stock, fleet, quality flags and money due.
+
+`qa` and `accounts` see the builder's stages. Each stage has its own address, such as `#process/lab`, so Back and Reload work.
 
 Press **Drive itself** to watch the pour run, act at each stage yourself, or use **Fill in up to here** to jump ahead. The builder and plant logins share the pour only in the same browser: sign out and sign in as the other.
 
@@ -77,6 +80,20 @@ python run_demo.py
 On macOS or Linux, use `api/.venv/bin/` in place of `api/.venv/Scripts/`.
 
 Open http://127.0.0.1:8000. The first run builds the web app. After changing anything in `web/`, rebuild it:
+
+```powershell
+npm run build --prefix web
+```
+
+After pulling a new version, stop the server, install any new packages, rebuild, start again, and reset the demo data. Everyone may need to sign in again.
+
+```powershell
+api/.venv/Scripts/pip install -r api/requirements.txt
+```
+
+```powershell
+npm ci --prefix web
+```
 
 ```powershell
 npm run build --prefix web
@@ -164,7 +181,7 @@ With the database running (`docker compose up -d`):
 cd api; .venv/Scripts/python -m pytest -q
 ```
 
-The tests use a separate `pour_test` database, which they drop and recreate. They cover the backend.
+The tests use a separate `pour_test` database, which they drop and recreate. They cover the backend, including the attacks in `test_abuse.py`: false times, repeated bills, guessed passwords, edited records and bad input.
 
 The simulation, 3D helpers and offline queue have their own checks:
 

@@ -1,7 +1,7 @@
 # Stratum: product and build spec
 
 Written 2026-12-23 from a team interview and desk research. Replaces the earlier build plan where they differ.
-**(default)** marks a choice made by Claude that the team has not confirmed.
+**(default)** marks a default the team has not confirmed yet.
 
 ## 1. Goal and constraints
 - Win an expo/hackathon in 2-4 weeks. Exact date and name: **open**.
