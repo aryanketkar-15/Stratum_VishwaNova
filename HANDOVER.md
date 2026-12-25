@@ -19,6 +19,63 @@ State described: branch `feature/lifecycle`, 25 December 2026.
 
 ---
 
+## A. The project in plain words (for anyone)
+
+**What is it?** Stratum is a shared diary for every concrete truck that comes to a building site. It notes when the concrete was mixed, when the truck arrived, what happened at the gate, which part of the floor it was poured into, and how strong it turned out four weeks later.
+
+**The problem it solves.** Concrete is only proven good 28 days after it is poured, when it is already part of the building. If it fails, everyone blames everyone, and the builder often stops paying the whole bill while people argue.
+
+**What Stratum does about it.**
+- It warns the site engineer before a truck that is too old is poured.
+- It remembers exactly which truck went into which part of the floor.
+- When a test fails, it shows what was different about that truck.
+- It holds back the money for that one truck only. All the others are paid.
+
+**Who uses it.**
+
+| Person | What they do in the app |
+| --- | --- |
+| Builder | Orders concrete, sees what is safe to pay, decides on held payments |
+| Concrete plant | Sends batch details, answers disputes, plans its materials and trucks |
+| Site engineer | Checks each truck at the gate on a phone, even without signal |
+| Lab technician | Enters the strength test results on a phone |
+| Quality engineer | Confirms or releases a held payment |
+| Accounts | Sees what to pay and exports it to the accounting software |
+
+**One truck's story.** Truck 4 waits at the gate too long. The engineer is warned, pours it anyway and writes why. Four weeks later its test cube is weak. The app compares it with the other trucks, which passed, and points to delay or added water as the *likely* cause. The quality engineer confirms. Payment for truck 4 is held and the other four are paid. The plant can reply with its own side.
+
+**What you can show a judge.** The real working record described above, and a "Live process" that acts out the whole life of one floor, from choosing a supplier to the final bill, with 3D views of the plant, the truck route and the pumping.
+
+**What is honest to say.** The idea has been checked against published standards and desk research. No builder or plant has tried it yet. All names, prices and results in the app are made up.
+
+---
+
+## B. What we did, from start to finish
+
+| Step | What we did | Why |
+| --- | --- | --- |
+| 1. Understanding | Studied the blueprint about the concrete payment problem | To fix the actual problem before building |
+| 2. Planning | Planned the screens and interviewed the team about buyer, goals and rules | So decisions were made by the team, not guessed |
+| 3. Spec | Wrote `.plans/pour-to-payment-spec.md` | One agreed list of rules and scope |
+| 4. First build | Record of every truck, rules for money and faults, dashboard, phone screens, offline saving, three languages, Telegram alerts | The core product |
+| 5. Design | Tried a blueprint theme (rejected), then a clean construction look with a building drawing in phases; redesigned the other pages and polished them | It had to look like a real tool, not a template |
+| 6. Name | Renamed from "Pour-to-Payment" to **Stratum** | The old name was long and generic |
+| 7. Whole lifecycle | Added Live process: 12 stages from supplier choice to billing, and a plant desk | To show a judge the whole journey, interactively |
+| 8. Separate views | Builder sees only the builder's part; plant sees everything | A builder should not see the plant's suppliers, stock or customers |
+| 9. 3D | 3D plant, city route with gate, and pumping onto the floor | To make the process visible |
+| 10. AI advice | Local AI (Ollama), then Gemini as an option | Real reasoning on top of fixed rules, with a person always deciding |
+| 11. Videos | Recorded narrated demo videos (kept on the original laptop, not in git) | For presenting |
+| 12. Bug hunt | Deliberately attacked the app, fixed what broke, attacked again | So it survives judges and misuse |
+| 13. Handover | README and this document | So others can continue without the original author |
+
+---
+
+## C. Technical details
+
+The rest of this document (sections 1 to 19) is the technical side.
+
+---
+
 ## 1. The problem and the idea
 
 Ready-mix concrete (RMC) strength is confirmed **28 days after pouring**, when the concrete is already part of the building. When a cube test fails, the plant, the driver and the site team blame each other, and the builder often freezes the plant's **whole** invoice. Nobody can show which truck went into which part of the floor, or what happened to it on the way.
@@ -118,7 +175,7 @@ README.md            Short user guide
 HANDOVER.md          This file
 ```
 
-Not in git (they stay on the original laptop): `.env`, `demo/` (narrated demo videos and the recording script), the local database, `web/dist`, virtual environments, `node_modules`.
+Not in git (they stay on the original laptop): `.env`, `demo/` (narrated demo videos), the local database, `web/dist`, virtual environments, `node_modules`.
 
 ---
 
@@ -184,17 +241,14 @@ python run_demo.py --lan
 Camera scanning, location and offline start need HTTPS, so they need a deployed copy. Use `--lan` only on a trusted network.
 
 ### 5.7 Tests
-Database must be running (`docker compose up -d`).
+Both passed at the last run. Section 19 says what they cover.
 
 ```powershell
 cd api; .venv/Scripts/python -m pytest -q
 ```
-Last run: **60 passed**. They use a separate `pour_test` database that is dropped and recreated, and never call a real AI account or Telegram.
-
 ```powershell
 cd web; Get-ChildItem src -Recurse -Filter *.test.mjs | ForEach-Object { node $_.FullName }
 ```
-Simulation, billing, lab cause, 3D path/geometry and offline queue checks. **The screens themselves have no automated tests**; check them in a browser.
 
 ### 5.8 Simulator
 ```powershell
@@ -475,3 +529,46 @@ Desk research only. No builder or plant has been interviewed; there is no data o
 - New screen in Live process: add `pages/<id>.jsx` and the id to `STAGES` in `store.js`.
 - Do not add external network assets: the CSP blocks them.
 - After any change: run both test sets and look at the screen in a browser.
+
+---
+
+## 19. What we tested and what we found
+
+### 19.1 Kinds of testing done
+
+| Kind | What was done | Where it lives |
+| --- | --- | --- |
+| Server tests | 60 automated tests against a real database, all passing at the last run | `api/tests/` |
+| Simulation and offline checks | 8 small automated check files, all passing | `web/src/**/*.test.mjs` |
+| Browser checks | Every login and screen clicked through, on desktop and at phone width | Done by hand and with temporary scripts |
+| Attack testing | Two rounds of deliberately trying to break it, with fixes and retests | Server cases kept in `test_abuse.py`, screen cases in `store.test.mjs` and `offline.test.mjs` |
+| Speed spot checks | 3D screens about 165 frames per second on the build laptop (RTX 4060); the main data call about 0.4 s with 2,000 trucks | Measured once |
+
+### 19.2 What the automated tests cover
+- **Rules:** cube pass, fail and retest; late-truck warnings; money and payment split; over-order; cause of failure; shared cube samples; 48 hour auto-hold; tamper-proof history.
+- **Whole product:** the full demo story, each role's access, input checks, CSV import, offline entries, login limits, Telegram (faked), behaviour outside demo mode.
+- **AI advice:** who may ask, unreachable or nonsense answers, invented figures rejected.
+- **Past attacks:** they stay fixed.
+- **Screens' logic:** the simulation, billing figures, 3D truck positions, offline queue.
+
+### 19.3 The bugs the attacks found, and how each was closed
+
+| What could go wrong (plain words) | Technical fix |
+| --- | --- |
+| The plant could fake times and charge lakhs of waiting | Impossible times refused or limited; waiting counted only from about when the arrival was reported |
+| A wrong phone clock could clear payment before 28 days | Cube age counted from when the server received the pour |
+| The same truck could be billed twice | Repeated batches refused |
+| One odd truck name could stop everyone saving | Control characters refused; one bad record no longer blocks the rest |
+| Someone could keep guessing passwords | Limits per address and per username, counted before checking |
+| The demo password could survive into real use | Server refuses to start while any user has it |
+| An edited database record could still be paid | Every read checks history; changed loads are held and left out of the Tally file |
+| A site entry could be stuck or lost on a phone | Author kept with the entry; damaged or full storage handled and shown |
+| The simulation could get stuck (for example short of material) | Autopilot buys during the pour; impossible jumps say why |
+| Users could see or do things meant for another role | Decisions limited to builder and quality engineer; sessions kept separate |
+| Screens could break on damaged saved data, slow networks or old files | Safe reading of saved data and an error screen with a reload button |
+
+The second round showed some first fixes could be got around (backdating the mixing time too, submitting twice without a time, one plant's test clearing another's truck). Those were fixed and tested as well.
+
+### 19.4 What was not tested
+A real Gemini answer, a real phone camera, real Telegram delivery, printing, importing into real TallyPrime, a Docker image and hosted deployment, Firefox and Safari, screen readers. The screens themselves have no automated tests.
+
