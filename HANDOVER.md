@@ -72,7 +72,7 @@ State described: branch `feature/lifecycle`, 25 December 2026.
 
 ## C. Technical details
 
-The rest of this document (sections 1 to 19) is the technical side.
+The rest of this document (sections 1 to 20; section 20 is the in-depth "how and why") is the technical side.
 
 ---
 
@@ -522,6 +522,7 @@ Desk research only. No builder or plant has been interviewed; there is no data o
 
 ## 18. Quick orientation for an AI assistant
 
+- Read section 20 before changing anything.
 - Start with this file, then `README.md`, then `api/app/logic.py`, `api/app/main.py`, `web/src/api.js`, `web/src/life/store.js`, `web/src/life/README.md`.
 - Business rule change: `logic.py` + a test in `api/tests/`.
 - New event type: add to `EVENTS` and `apply_rules` in `main.py`, fold it in `build_load`, show it in `Dashboard.jsx` (`EVENT_NAMES`).
@@ -572,3 +573,111 @@ The second round showed some first fixes could be got around (backdating the mix
 ### 19.4 What was not tested
 A real Gemini answer, a real phone camera, real Telegram delivery, printing, importing into real TallyPrime, a Docker image and hosted deployment, Firefox and Safari, screen readers. The screens themselves have no automated tests.
 
+---
+
+## 20. In depth: how everything is coupled, how it works, and why
+
+### 20.1 The one idea behind the design
+Nothing stores "the current status" of a truck. The server stores **what happened** (events), and works out the status every time someone asks.
+
+`events in PostgreSQL → logic.build_load() → status, findings, money → screens`
+
+Why: a stored status can be edited, or can drift from the history. A computed one cannot. The cost is that every read rebuilds every load, which is why `db.light_events` caches events and why this suits thousands of loads, not millions.
+
+The Live process follows the same pattern in the browser: one state object, changed only by `reduce()`, and every screen computes what it shows from it.
+
+### 20.2 What depends on what
+
+**Server** (an arrow means "uses"):
+
+```mermaid
+flowchart TD
+  main[main.py] --> auth[auth.py] & db[db.py] & demo[demo.py] & logic[logic.py] & ledger[ledger.py] & ai[ai.py] & notify[notify.py]
+  db --> logic
+  db --> ledger
+  demo --> auth & db & logic
+  notify --> db
+  manage[manage.py] --> auth & db & demo & logic
+```
+
+- `logic.py`, `ledger.py`, `auth.py` and `ai.py` use no other project file. They can be changed and tested alone.
+- `main.py` is the only file that knows about HTTP and roles.
+- `db.py` is the only place loads are assembled.
+
+**Web app:**
+
+```mermaid
+flowchart TD
+  main[main.jsx] --> Dashboard & Phone & api[api.js]
+  Dashboard --> Pages & Journey & Life[life/Life.jsx] & api
+  Phone --> offline[offline.js] --> api
+  Phone --> i18n[i18n.js]
+  Life --> store[life/store.js]
+  Life -. loads one at a time .-> pages[life/pages]
+  pages --> store
+  pages --> parts[life/parts]
+  parts --> store
+  parts -- advisor only --> api
+```
+
+- `store.js` imports nothing, which is why node can test it directly.
+- The real record and the Live process meet in only three places: the two tabs in `Dashboard.jsx`, the sign-in, and `POST /api/advise`.
+
+### 20.3 What is tightly coupled: change one, change the other
+
+| If you change | You must also change | Because |
+| --- | --- | --- |
+| An event type or its fields | `EVENTS` and `apply_rules` (`main.py`), `build_load` (`logic.py`), `EVENT_NAMES` and `detail` (`Dashboard.jsx`), the sender (`Phone.jsx`) | Each handles events by name |
+| A load status | `status()` (`logic.py`), `STATUS` (`web/src/api.js`), `split_amount`, `alerts_for` (`db.py`) | Colour, label, money and alerts all key off it (an unknown status shows amber instead of crashing) |
+| How payload JSON is written (`db.append`) | `same_batch` (`main.py`) | Repeat detection searches the stored text |
+| Event fields in the hash (`ledger.FIELDS`) | Nothing can fix old data | Every existing record would look tampered |
+| The "late at the limit" rule | `risk_level` (`logic.py`), `Phone.jsx`, `Pages.jsx` | The phone asks for a reason before the server does |
+| Roles allowed to decide | `main.py`, and `decider` in `Life.jsx` | Server enforces, screens hide |
+| The six bays | `BAYS` in `logic.py`, `SiteCheck.bay` in `main.py`, `Phone.jsx`, `store.js`, the 3D scenes | Fixed in several places |
+| Shape of the saved simulation | `fresh()` and `parseLife` (`store.js`) | A saved state that fails the check is thrown away |
+| Demo order or trucks | `demo.py`, `sim/sim.py` (`PO-1`, weights), README demo numbers | All assume the same data |
+
+### 20.4 What happens inside each important action
+
+**Signing in**
+1. `main.py` counts the attempt first (so parallel guesses cannot slip through), then checks the scrypt hash. An unknown user is checked against a dummy hash so timing reveals nothing.
+2. The token is `username | expiry | password tag`, signed with `SECRET_KEY`. No session table is needed, and changing a password makes every old token fail.
+
+**A truck is batched** (`POST /api/loads` or a CSV line)
+1. Take the database write lock.
+2. Check the order exists, is open and belongs to this plant; check the time; refuse a repeat.
+3. Store a `batched` event **with a copy of the order terms inside**, so editing an order never changes old bills.
+
+**The site engineer accepts a truck**
+1. `Phone.jsx` → `offline.submit` → `POST /api/loads/{id}/events`.
+2. No signal: the entry is queued with the author's name, phone time and a random ID, and resent later. The server ignores a second copy of the same ID.
+3. `apply_rules` checks the role and that this step is allowed now.
+4. `db.append` adds the event, hashed together with the previous event's hash.
+5. `changed()` runs `db.sweep` (new alerts, once each), commits, bumps `version`, sends Telegram.
+6. Open dashboards get `changed` on the WebSocket and fetch `/api/state` again.
+
+**A lab result**
+One sample can speak for several trucks, so the server writes a `cube` event on each covered load, marked `sample_of`. A retest replaces the result on the same group.
+
+**Reading the dashboard** (`GET /api/state`)
+`db.snapshot`: read events (payloads only if new or changed) → check every hash → compare with checkpoints → `build_load` each → mark over-order → filter by role → remove rates for site and lab → add totals and scorecard.
+
+**Simulation: one tick**
+`store.js` timer → `act('tick')` → `reduce` → `advance` moves trucks (batching → transit → gate → pumping → done) and maybe mixes the next one → state saved to `localStorage` → every screen and tab redraws.
+
+### 20.5 Why it was done this way
+
+| Decision | Why | What we gave up |
+| --- | --- | --- |
+| Event log with computed status | History is the product; disputes need proof | Slower reads at large scale |
+| Hash chain plus checkpoints, not a blockchain | One operator; simple to explain and verify | Someone with database access is caught only by an outside copy |
+| Rules in one pure file | Money and fault logic testable without a database | Everything is loaded before computing |
+| Warn, do not block | Stopping a pour mid-slab can harm the structure; the engineer is responsible | A bad truck can still be poured, but it is recorded |
+| Fault shown as "suspected" | A cube failure has many causes; a false accusation is worse | Less dramatic claim |
+| Hold one truck, not the invoice | The main benefit to both sides | Needs every truck tracked |
+| Phone time kept but limited | Offline work is real, but clocks can be wrong or faked | A believable false time still passes |
+| One server process | Live updates and login limits in memory, no extra services | Cannot scale sideways without changes |
+| WebSocket sends only "changed" | No data to leak and no second permission system | One extra request per change |
+| Simulation in the browser, apart from the real record | Build the full lifecycle fast without risking the tested ledger | No real privacy between roles there, and no sharing across devices |
+| AI only suggests | A model can invent figures; money must follow fixed rules | Less automation |
+| No external assets | Works offline and allows a strict security policy | 3D and maps are drawn by hand |
