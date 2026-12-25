@@ -2,6 +2,8 @@
 
 **Pay for concrete truck by truck.**
 
+Continuing this project? Start with [HANDOVER.md](HANDOVER.md).
+
 A shared record for every ready-mix truck, from batching to the 28-day cube test. It warns before a late pour, shows the evidence when a cube fails, and holds payment for that truck only.
 
 ## The problem
