@@ -1,5 +1,7 @@
 """Pure business rules: load state, checks, fault evidence, money. No database access."""
 import json
+import math
+import re
 from datetime import datetime, timedelta, timezone
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -9,6 +11,8 @@ DRIFT_LIMIT = 0.02
 CUBE_SPREAD_LIMIT = 0.15  # IS 456 15.4: confirm with a civil engineer
 AUTO_HOLD = timedelta(hours=48)
 MIN_PEERS = 3
+ARRIVAL_SLACK = timedelta(minutes=15)  # how late an arrival may be reported and still count from its own time
+CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff\ufffe\uffff]")  # breaks PostgreSQL text or XML
 
 
 def parse_ts(s):
@@ -21,9 +25,12 @@ def minutes(a, b):
 
 def cube_result(readings, fck):
     avg = sum(readings) / len(readings)
-    if any(abs(r - avg) > CUBE_SPREAD_LIMIT * avg for r in readings):
-        return {"avg": round(avg, 1), "outcome": "suspect"}
-    return {"avg": round(avg, 1), "outcome": "pass" if avg >= fck else "fail"}
+    passed = avg >= fck - 1e-9  # the tolerance absorbs float error at an exact limit
+    # one decimal, or more when rounding would show a failed average as the target strength
+    shown = next((a for d in (1, 2, 3, 4) if ((a := round(avg, d)) >= fck) == passed), avg)
+    if any(abs(r - avg) > CUBE_SPREAD_LIMIT * avg + 1e-9 for r in readings):
+        return {"avg": shown, "outcome": "suspect"}
+    return {"avg": shown, "outcome": "pass" if passed else "fail"}
 
 
 def risk_level(age_min, limit_min):
@@ -33,32 +40,67 @@ def risk_level(age_min, limit_min):
 
 
 def event_time(e):
-    """When it happened: the phone's time for offline entries, else the recorded time."""
-    return e["device_ts"] or e["ts"]
+    """When it happened: the phone's time for offline entries, else the recorded time. In UTC, so times sort as text."""
+    return parse_ts(e["device_ts"] or e["ts"]).astimezone(timezone.utc).isoformat()
+
+
+def truck_key(name):
+    """nb-1, NB 1 and NB1 are one truck."""
+    return re.sub(r"[\W_]+", "", name).casefold() or name
+
+
+def check_po(po):
+    """Raise if stored order terms were damaged in the database."""
+    for key in ("plant", "project", "grade", "sampling"):
+        if not isinstance(po[key], str):
+            raise ValueError(key)
+    for key in ("fck", "rate_paise", "pump_rate_paise", "wait_free_min", "wait_rate_paise_per_hr", "time_limit_min",
+                "slump_min", "slump_max", "advance_pct", "early_frac", "ordered_m3"):
+        if isinstance(po[key], bool) or not math.isfinite(po[key]):
+            raise ValueError(key)
+    if not isinstance(po["archived"], bool):
+        raise ValueError("archived")
+    json.dumps(po, ensure_ascii=False, allow_nan=False).encode()  # it must be possible to send it to a client
+    return po
 
 
 def build_load(load_id, events, now):
     """Fold one load's events into its current state."""
     data = [(e, json.loads(e["payload"])) for e in events]
     first, batched = data[0]
-    po = batched["po"]
+    po = check_po(batched["po"])
+    if not all(isinstance(p, dict) for _, p in data) or not all(isinstance(batched[k], str) for k in ("po_id", "truck", "lot", "batch_date")):
+        raise ValueError("damaged event")
     s = {
         "id": load_id, "po_id": batched["po_id"], "po": po, "plant": po["plant"], "grade": po["grade"],
         "truck": batched["truck"], "volume_m3": batched["volume_m3"], "lot": batched["lot"],
         "critical": batched["critical"], "batch_date": batched["batch_date"], "batched_at": event_time(first),
         "target": batched["target"], "actual": batched["actual"], "exit_at": None, "arrival_at": None,
         "check": None, "checked_at": None, "bay": None, "rejected": None, "cube7": None, "cube28": None,
-        "fail_at": None, "confirmed": False, "resolution": None, "replies": [],
+        "fail_at": None, "confirmed": False, "resolution": None, "replies": [], "wait_min": 0,
+        "compromised": None, "clock": [], "wait_claimed_min": 0,
     }
+
+    def at(e, *earlier):
+        """A device clock can be wrong or forged: keep its time between the earlier steps and the server's time."""
+        claimed = event_time(e)
+        used = max(min(claimed, event_time({**e, "device_ts": None})), *filter(None, earlier))
+        if e["device_ts"] and abs(minutes(claimed, used)) > 1:
+            s["clock"].append(f"{e['type'].replace('_', ' ')}: the device said {claimed[:16]}, which is not possible; {used[:16]} UTC is used")
+        return used
+
+    wait_from = None
     for e, p in data[1:]:
         t = e["type"]
         if t == "plant_exit":
-            s["exit_at"] = event_time(e)
+            s["exit_at"] = at(e, s["batched_at"])
         elif t == "site_arrival":
-            s["arrival_at"] = event_time(e)
+            s["arrival_at"] = at(e, s["batched_at"], s["exit_at"])
+            # the plant bills waiting, so an arrival it reports long afterwards cannot start the clock on its word alone
+            wait_from = max(s["arrival_at"], (parse_ts(e["ts"]).astimezone(timezone.utc) - ARRIVAL_SLACK).isoformat())
         elif t == "site_check":
-            s["check"] = {**p, "offline": bool(e["device_ts"]), "clock_skew_min": round(minutes(e["device_ts"], e["ts"])) if e["device_ts"] else 0}
-            s["checked_at"], s["bay"] = event_time(e), p["bay"]
+            s["check"] = {**p, "recorded_at": e["ts"], "offline": bool(e["device_ts"]), "clock_skew_min": round(minutes(e["device_ts"], e["ts"])) if e["device_ts"] else 0}
+            s["checked_at"], s["bay"] = at(e, s["batched_at"], s["exit_at"], s["arrival_at"]), p["bay"]
         elif t == "rejected":
             s["rejected"] = p["reason"]
         elif t == "cube":
@@ -72,7 +114,8 @@ def build_load(load_id, events, now):
             s["replies"].append(p["note"])
         elif t == "resolve":
             s["resolution"] = p
-    s["wait_min"] = max(0, round(minutes(s["arrival_at"], s["checked_at"]))) if s["arrival_at"] and s["checked_at"] else 0
+    if wait_from and s["checked_at"]:
+        s["wait_min"], s["wait_claimed_min"] = (max(0, round(minutes(t, s["checked_at"]))) for t in (wait_from, s["arrival_at"]))
     age_end = s["checked_at"] or now.isoformat()
     s["age_min"] = max(0, round(minutes(s["batched_at"], age_end)))
     s["risk"] = None if s["checked_at"] or s["rejected"] else risk_level(s["age_min"], po["time_limit_min"])
@@ -110,13 +153,19 @@ def findings(s):
         out.append({"code": code, "text": text, "source": source})
 
     limit = s["po"]["time_limit_min"]
-    if s["age_min"] > limit and not s["rejected"]:
+    c = s["check"]
+    if risk_level(s["age_min"], limit) == "over" and not s["rejected"]:
         add("late", f"{s['age_min']} min from batching to discharge (limit {limit})", "machine")
+    elif c and s["clock"] and risk_level(up_to := round(minutes(s["batched_at"], c["recorded_at"])), limit) == "over":
+        add("late", f"up to {up_to} min from batching to discharge by the server's time (limit {limit})", "machine")
+    if s["wait_claimed_min"] != s["wait_min"]:
+        add("wait", f"arrival was reported late: {s['wait_min']} min of waiting counted, not the {s['wait_claimed_min']} min claimed", "machine")
+    for text in s["clock"]:
+        add("clock", text, "machine")
     for m in MATERIALS:
         target, actual = s["target"].get(m), s["actual"].get(m)
         if target and actual is not None and abs(actual - target) / target > DRIFT_LIMIT:
             add("drift", f"{m} batched {actual:g} against target {target:g} ({(actual - target) / target:+.1%})", "machine")
-    c = s["check"]
     if c:
         if c["water_l"] > 0:
             add("water", f"{c['water_l']:g} L water added at site", "human")
@@ -124,7 +173,7 @@ def findings(s):
             add("slump", f"slump {c['slump_mm']:g} mm outside {s['po']['slump_min']}-{s['po']['slump_max']} mm", "human")
         if c.get("override_reason"):
             add("override", f"accepted despite a warning: {c['override_reason']}", "human")
-        if abs(c["clock_skew_min"]) > 10:
+        if abs(c["clock_skew_min"]) > 10 and not s["clock"]:
             add("offline", f"saved offline; synced {c['clock_skew_min']} min after the phone's time", "machine")
     return out
 
@@ -141,9 +190,10 @@ def amount(s):
 
 
 def mark_over_order(loads):
-    """Flag loads delivered beyond the ordered volume; they are not auto-payable."""
+    """Flag loads delivered beyond the ordered volume; they are not auto-payable.
+    Loads come in the order the server recorded them: a backdated truck must not displace a cleared one."""
     used = {}
-    for s in sorted(loads, key=lambda x: (x["batched_at"], x["id"])):
+    for s in loads:
         if not s["rejected"]:
             used[s["po_id"]] = used.get(s["po_id"], 0) + s["volume_m3"]
         s["over_po"] = not s["rejected"] and used[s["po_id"]] > s["po"]["ordered_m3"] + 1e-9
@@ -232,6 +282,7 @@ def sample_coverage(load, loads):
     rest = sorted(loads, key=lambda x: (x["batched_at"], x["id"]))
     for p in rest:
         if (p["id"] != load["id"] and p["po_id"] == load["po_id"] and p["batch_date"] == load["batch_date"]
+                and p["plant"] == load["plant"] and p["grade"] == load["grade"] and p["po"]["sampling"] == rule  # the order may have been edited since
                 and p["check"] and not p["cube28"] and not (rule == "critical" and p["critical"])
                 and volume + p["volume_m3"] <= 50):  # IS 4926: one sample per 50 m3
             covers.append(p["id"])

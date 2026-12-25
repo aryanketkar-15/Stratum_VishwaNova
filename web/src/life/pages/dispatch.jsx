@@ -1,5 +1,5 @@
 // Dispatch plan: planned and actual timeline of the six trucks against the 120 minute limit.
-import { BAYS, clockText, CUSTOMERS, DEVELOPER, LIMIT, tripMinutes, TRUCK_M3 } from '../store'
+import { BAYS, clockText, CUSTOMERS, DEVELOPER, GAP_MAX, LIMIT, MATERIALS, shortfall, tripMinutes, TRUCK_M3 } from '../store'
 import Advisor from '../parts/advisor'
 import './dispatch.css'
 
@@ -74,6 +74,8 @@ export default function Dispatch({ s, act, go }) {
     </div>
   )
 
+  const short = shortfall(s)
+  const missing = MATERIALS.filter((m) => short[m])
   const trip = tripMinutes(s)
   const planned = plan(s)
   const real = s.trucks.map((t) => actual(s, t))
@@ -100,10 +102,13 @@ export default function Dispatch({ s, act, go }) {
           ? <button className="primary" onClick={() => { act('startPour'); act('set', { values: { running: true } }) }}>Start the pour</button>
           : <span className={`badge ${s.pour === 'done' ? 'green' : 'blue'}`}>{s.pour === 'done' ? 'Pour finished' : `Pour running${s.running ? '' : ', clock paused'}`}</span>}
       </div>
+      {s.pour === 'idle' && missing.length > 0 && (
+        <p className="banner amber" role="status">Short: {missing.map((m) => `${m} ${short[m].toLocaleString('en-IN')} kg`).join(', ')}. The pour can start, but trucks will wait until it is received. <button onClick={() => go('procurement')}>Buy material</button></p>
+      )}
 
       <div className="card grid">
         <label>Dispatch gap: {s.gap} min
-          <input type="range" min="10" max="40" step="2" value={s.gap} onChange={(e) => act('set', { values: { gap: Number(e.target.value) } })} />
+          <input type="range" min="10" max={GAP_MAX} step="2" value={s.gap} onChange={(e) => act('set', { values: { gap: Number(e.target.value) } })} />
         </label>
         <label className="check"><input type="checkbox" checked={s.siteReady} onChange={(e) => act('siteReady', { value: e.target.checked })} /> Site ready to receive</label>
         <div>

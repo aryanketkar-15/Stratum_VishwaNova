@@ -1,6 +1,6 @@
 import QRCode from 'qrcode'
 import { useEffect, useState } from 'react'
-import { api, clock, rupees, STATUS } from './api'
+import { api, clock, rupees, statusOf } from './api'
 import { ConfirmButton } from './Dialog'
 import { Badge, Chips, download, ErrorText, FileName, Head, Totals, useAction } from './ui'
 
@@ -22,11 +22,12 @@ function Track({ load, scale }) {
   const exit = at(load.exit_at) ?? end, arrival = at(load.arrival_at) ?? end
   const parts = [['plant', 0, exit], ['road', exit, arrival], ['gate', arrival, end]]
   const limit = load.po.time_limit_min
+  const over = Math.round(end) >= limit // at the limit counts as late, as on the server
   return (
     <span className="track" role="img" aria-label={`${Math.round(end)} minutes from mixing, limit ${limit}`}>
       {parts.map(([name, from, to]) => to > from && <i key={name} className={name} style={{ left: `${(from / scale) * 100}%`, width: `${((to - from) / scale) * 100}%` }} />)}
       <em style={{ left: `${(limit / scale) * 100}%` }} />
-      <b className={end > limit ? 'over' : ''}>{Math.round(end)} min{end > limit && ', over limit'}</b>
+      <b className={over ? 'over' : ''}>{Math.round(end)} min{over && ', over limit'}</b>
     </span>
   )
 }
@@ -115,21 +116,21 @@ function Case({ load, open }) {
   const target = load.po.fck
   const max = Math.max(target, result?.avg || 0) * 1.25
   return (
-    <article className={`case ${STATUS[load.status][1]}-edge`}>
+    <article className={`case ${statusOf(load.status)[1]}-edge`}>
       <header><div><h3 className="code">{load.truck}</h3><small>{load.plant}</small></div><Badge status={load.status} /></header>
       <div className="evidence">
         {result ? (
           <div className="gauge">
             <p><strong>{result.avg}</strong> MPa at {result.age} days</p>
             <span className="meter" aria-hidden="true"><i className={result.avg >= target ? 'green' : 'red'} style={{ width: `${(result.avg / max) * 100}%` }} /><em style={{ left: `${(target / max) * 100}%` }} /></span>
-            <small>Target {target} MPa{result.age === 28 && result.avg < target && `, ${(target - result.avg).toFixed(1)} short`}</small>
+            <small>Target {target} MPa{result.age === 28 && result.avg < target && `, ${Number((target - result.avg).toFixed(4))} short`}</small>
           </div>
         ) : <p className="muted">No cube result yet.</p>}
         <MiniMap bay={load.bay} />
       </div>
       {load.replies.length > 0 && <blockquote><p>{load.replies.at(-1)}</p><small>Plant reply</small></blockquote>}
       <footer>
-        <span>{load.resolution ? load.resolution.note : load.over_po ? 'Over the ordered volume' : load.amount && `${rupees(load.amount.total)} at stake`}</span>
+        <span>{load.compromised ? 'Record was changed: payment on hold' : load.resolution ? load.resolution.note : load.over_po ? 'Over the ordered volume' : load.amount && `${rupees(load.amount.total)} at stake`}</span>
         <button onClick={() => open(load.id)}>Open truck record</button>
       </footer>
     </article>
@@ -326,7 +327,7 @@ export function Alerts({ state, open }) {
   const list = state.messages.filter((m) => who === 'all' || m.role === who)
   const roles = [...new Set(state.messages.map((m) => m.role))]
   const days = [...new Set(list.map((m) => new Date(m.ts).toDateString()))]
-  const tone = (m) => STATUS[state.loads.find((l) => l.id === m.load_id)?.status || 'batched'][1]
+  const tone = (m) => !m.load_id ? 'red' : statusOf(state.loads.find((l) => l.id === m.load_id)?.status || 'batched')[1]
   return (
     <>
       <Head title="Alerts" finding={state.messages.length ? `${plural(state.messages.length, 'recent alert')}, newest first.` : 'Nothing to report.'} />
@@ -337,7 +338,7 @@ export function Alerts({ state, open }) {
           <ol className="feed">
             {list.filter((m) => new Date(m.ts).toDateString() === day).map((m, i) => (
               <li key={i} className={tone(m)}>
-                <button className="link" onClick={() => open(m.load_id)}>{m.text}</button>
+                {m.load_id ? <button className="link" onClick={() => open(m.load_id)}>{m.text}</button> : m.text}
                 <small>For {ROLE_NAMES[m.role]} · {clock(m.ts)}</small>
               </li>
             ))}

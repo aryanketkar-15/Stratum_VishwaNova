@@ -1,9 +1,8 @@
 // Shell for the live process: stage rail, clock controls, the page for the chosen stage, and the log.
-import { Component, lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react'
-import { act, BAYS, clockText, getLife, logFor, money, shortfall, skipTo, stagesFor, subscribe, SUPPLIERS } from './store'
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Guard } from '../ui'
+import { act, BAYS, clearStuck, clockText, getLife, getStuck, logFor, money, over, shortfall, skipTo, stagesFor, subscribe, SUPPLIERS } from './store'
 import './life.css'
-
-export const useLife = () => useSyncExternalStore(subscribe, getLife)
 
 // each file in pages/ is one screen, downloaded only when opened
 const PAGES = Object.fromEntries(Object.entries(import.meta.glob('./pages/*.jsx'))
@@ -26,16 +25,6 @@ const VALUE = {
   billing: (s) => s.pour === 'done' && `${count(s, (t) => money(s, t) === 'held')} held`,
 }
 
-class Guard extends Component {
-  state = { error: null }
-  static getDerivedStateFromError(error) { return { error } }
-  render() {
-    return this.state.error
-      ? <div className="card" role="alert"><p>This screen hit an error: {this.state.error.message}</p><button onClick={() => this.setState({ error: null })}>Try again</button></div>
-      : this.props.children
-  }
-}
-
 const Page = ({ id, ...props }) => {
   const Screen = PAGES[id]
   if (!Screen) return <p className="muted card">This screen is not built yet.</p>
@@ -43,16 +32,20 @@ const Page = ({ id, ...props }) => {
 }
 
 function Controls({ s }) {
+  const stuck = useSyncExternalStore(subscribe, getStuck)
   return (
+    <>
     <div className="life-controls" role="group" aria-label="Simulation clock">
       <span className="life-clock code">{clockText(s.now)}</span>
-      <button className="primary" aria-pressed={s.running} onClick={() => act('set', { values: { running: !s.running } })}>{s.running ? 'Pause' : 'Run clock'}</button>
+      <button className="primary" aria-pressed={s.running} disabled={over(s) && !s.running} onClick={() => act('set', { values: { running: !s.running } })}>{s.running ? 'Pause' : 'Run clock'}</button>
       <label className="check"><input type="checkbox" checked={s.auto} onChange={(e) => act('set', { values: { auto: e.target.checked, running: e.target.checked || s.running } })} /> Drive itself</label>
       <label>Speed<select value={s.speed} onChange={(e) => act('set', { values: { speed: Number(e.target.value) } })}>
         <option value={1}>1 min/s</option><option value={2}>2 min/s</option><option value={6}>6 min/s</option>
       </select></label>
       <button onClick={() => act('reset')}>Start over</button>
     </div>
+    {stuck && <p className="banner amber" role="status">{stuck}</p>}
+    </>
   )
 }
 
@@ -69,21 +62,35 @@ function Log({ log }) {
   )
 }
 
-export default function Life({ view, role }) {
-  const s = useLife()
-  const [stage, setStage] = useState(() => sessionStorage.getItem('stage') || 'overview')
-  const go = (id) => { sessionStorage.setItem('stage', id); setStage(id) }
+// the open stage is in the address (#process/lab), so Back and Reload work
+const go = (id) => { location.hash = `process/${id}` }
+
+export default function Life({ view, role, stage: asked }) {
+  const s = useSyncExternalStore(subscribe, getLife)
+  const body = useRef(null)
+  const shown = useRef(null)
+  const stage = asked || sessionStorage.getItem('stage')
   const party = role === 'plant' ? 'rmc' : 'developer'
   const stages = stagesFor(party)
+  const decider = ['builder', 'qa'].includes(role) // the same rule as the server
   // a stage saved by the other role may not exist for this one
   const current = stages.some(([id]) => id === stage) ? stage : 'overview'
   const index = stages.findIndex(([id]) => id === current)
-  useEffect(() => { window.scrollTo(0, 0) }, [stage])
+  useEffect(() => {
+    clearStuck()
+    if (view === 'rmc') return
+    if (!asked) location.replace(`#process/${current}`) // plain #process reopens the last stage
+    sessionStorage.setItem('stage', current)
+    window.scrollTo(0, 0)
+    // the button that led here may be gone; keep the keyboard on the page
+    if (shown.current && shown.current !== current && document.activeElement === document.body) body.current.focus({ preventScroll: true })
+    shown.current = current
+  }, [current, asked, view])
 
   if (view === 'rmc') return (
     <div className="life">
       <Controls s={s} />
-      <Page id="rmc" s={s} act={act} party="rmc" go={(id) => { sessionStorage.setItem('stage', id); location.hash = 'process' }} />
+      <Page id="rmc" s={s} act={act} party="rmc" go={go} />
     </div>
   )
 
@@ -98,8 +105,8 @@ export default function Life({ view, role }) {
       </nav>}
       <div className="life-body">
         <div>
-          <div key={current} className="view">
-            <Page id={current} s={s} act={act} party={party} go={go} />
+          <div key={`${current} ${s.run}`} className="view life-view" ref={body} tabIndex={-1}>
+            <Page id={current} s={s} act={act} party={party} decider={decider} go={go} />
           </div>
           {current !== 'overview' && (
             <div className="life-next">
@@ -109,7 +116,7 @@ export default function Life({ view, role }) {
             </div>
           )}
         </div>
-        <Log log={logFor(party, s.log)} />
+        <Log key={s.run} log={logFor(party, s.log)} />
       </div>
     </div>
   )

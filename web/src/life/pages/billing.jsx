@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { rupees } from '../../api'
 import { ConfirmButton } from '../../Dialog'
-import { age, amount, clockText, LIMIT, money, PROJECT, SUPPLIERS, total, TRUCK_M3 } from '../store'
+import { age, amount, clockText, LIMIT, money, orderValue, PROJECT, SUPPLIERS, total, TRUCK_M3 } from '../store'
 import { csv, materialCost, reconcile } from '../parts/billing-calc'
 import './billing.css'
 
@@ -29,6 +29,8 @@ function download(s, billed) {
 
 function Decide({ s, t, act, onClose }) {
   const [note, setNote] = useState('')
+  // closing the form gives keyboard focus back to its row, unless it already moved on
+  useEffect(() => () => { if (document.activeElement === document.body) document.getElementById(`decide-${t.id}`)?.focus() }, [])
   const send = (decision) => { act('decide', { id: t.id, decision, note: note.trim() }); onClose() }
   const what = `${rupees(total(s, t))} for truck ${t.id}`
   return (
@@ -67,7 +69,7 @@ function Margin({ s, r }) {
   )
 }
 
-export default function Billing({ s, act, party, go }) {
+export default function Billing({ s, act, party, decider, go }) {
   const [open, setOpen] = useState(null)
   const r = reconcile(s)
   const rate = SUPPLIERS.find((x) => x.id === s.supplier)?.rate
@@ -93,11 +95,11 @@ export default function Billing({ s, act, party, go }) {
               <th scope="row">{name}</th>
               <td className="billing-num">{m3}</td>
               <td className="billing-num">{!ordered ? '-' : m3 === ordered ? 'Matches' : `${m3 - ordered} m³`}</td>
-              <td className="billing-num">{name === 'Billed' ? rupees(r.total) : rate ? rupees(rate * m3) : '-'}</td>
+              <td className="billing-num">{name === 'Billed' ? rupees(r.total) : rate ? rupees(orderValue(s, m3)) : '-'}</td>
             </tr>
           ))}</tbody>
         </table></div>
-        <small>Billed includes pump and waiting charges; other values are concrete only.</small>
+        <small>Values include pumping. Billed also includes waiting charges.</small>
       </section>
 
       <dl className="billing-sums">
@@ -115,7 +117,7 @@ export default function Billing({ s, act, party, go }) {
         <section className="card">
           <h3>Truck lines</h3>
           <div className="scroll"><table>
-            <thead><tr><th>Truck</th><th className="billing-num">Concrete</th><th className="billing-num">Pump</th><th className="billing-num">Waiting</th><th className="billing-num">Total</th><th>Status</th><th><span className="billing-hidden">Action</span></th></tr></thead>
+            <thead><tr><th>Truck</th><th className="billing-num">Concrete</th><th className="billing-num">Pump</th><th className="billing-num">Waiting</th><th className="billing-num">Total</th><th>Status</th><th><span className="sr-only">Action</span></th></tr></thead>
             <tbody>{r.billed.map((t) => {
               const a = amount(s, t)
               const [label, tone] = STATE[money(s, t)]
@@ -127,7 +129,7 @@ export default function Billing({ s, act, party, go }) {
                   <td className="billing-num">{rupees(a.waiting)}</td>
                   <td className="billing-num"><b>{rupees(total(s, t))}</b></td>
                   <td><span className={`badge ${tone}`}>{label}</span><br /><small>{why(s, t)}</small></td>
-                  <td>{party === 'developer' && <button type="button" aria-label={`Release or hold truck ${t.id}`} aria-expanded={open === t.id} onClick={() => setOpen(t.id)}>Decide</button>}</td>
+                  <td>{decider && <button type="button" id={`decide-${t.id}`} aria-label={`Release or hold truck ${t.id}`} aria-expanded={open === t.id} onClick={() => setOpen(t.id)}>Decide</button>}</td>
                 </tr>
               )
             })}</tbody>
@@ -136,7 +138,7 @@ export default function Billing({ s, act, party, go }) {
         </section>
       )}
 
-      {sel && party === 'developer' && <Decide key={sel.id} s={s} t={sel} act={act} onClose={() => setOpen(null)} />}
+      {sel && decider && <Decide key={sel.id} s={s} t={sel} act={act} onClose={() => setOpen(null)} />}
       {party === 'rmc' && r.billed.length > 0 && <Margin s={s} r={r} />}
     </div>
   )

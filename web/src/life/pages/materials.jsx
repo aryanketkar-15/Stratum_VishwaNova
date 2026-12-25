@@ -16,9 +16,9 @@ const kg = (n) => `${Math.round(n).toLocaleString('en-IN')} kg`
 const rupees = (paise) => `₹${Math.round(paise / 100).toLocaleString('en-IN')}`
 
 // water comes from the plant supply, so it is not priced
-export function plan(stock, m3, waste, hand) {
+function plan(stock, m3, waste, hand) {
   const rows = MATERIALS.map((m) => {
-    const required = MIX[m] * m3 * (1 + waste / 100)
+    const required = Math.round(MIX[m] * m3 * (1 + waste / 100)) // whole kg, as on the buying page
     const short = Math.max(0, required - stock[m])
     // a hand estimate buys up to volume x mix and forgets wastage
     const bought = Math.max(0, MIX[m] * hand - stock[m])
@@ -60,10 +60,12 @@ function Store({ row }) {
 export default function Materials({ s, act, party, go }) {
   const remaining = remainingM3(s)
   const [typed, setHand] = useState(null) // null: follow the order
-  const [waste, setWaste] = useState(3)
+  const [waste, setWaste] = useState(0)
   const hand = typed ?? remaining
   const wastage = Math.min(20, Math.max(0, Number(waste) || 0))
-  const { rows, trucks, stopper, tied } = plan(s.stock, remaining, wastage, Math.max(0, Number(hand) || 0))
+  const { rows } = plan(s.stock, remaining, 0, 0) // the same need the buying page and the stage list use
+  const check = plan(s.stock, remaining, wastage, Math.max(0, Number(hand) || 0)) // the what-if below
+  const { trucks, stopper, tied } = check
   const left = BAYS.length - s.trucks.length
   const short = rows.filter((r) => r.short >= 0.5)
   const coming = (m) => s.purchases.filter((p) => p.material === m && !p.received).reduce((a, p) => a + p.kg, 0)
@@ -73,7 +75,7 @@ export default function Materials({ s, act, party, go }) {
       <div className="head">
         <div>
           <h2>Material plan</h2>
-          <p>M30, {remaining} m³ still to batch ({left} trucks), {wastage}% wastage</p>
+          <p>M30, {remaining} m³ still to batch ({left} trucks)</p>
         </div>
         {short.length > 0
           ? <button className="primary" onClick={() => go('procurement')}>Buy {short.length} short {short.length === 1 ? 'item' : 'items'}</button>
@@ -134,7 +136,7 @@ export default function Materials({ s, act, party, go }) {
             </div>
             <div className={`banner ${tied ? 'amber' : 'green'}`}>
               <b>{rupees(tied)} tied up in over-stock</b>
-              <div>{rows.filter((r) => r.excess >= 0.5 && r.tied).map((r) => `${NAME[r.m]} ${kg(r.excess)}`).join(', ') || 'Nothing bought beyond need.'}</div>
+              <div>{check.rows.filter((r) => r.excess >= 0.5 && r.tied).map((r) => `${NAME[r.m]} ${kg(r.excess)}`).join(', ') || 'Nothing bought beyond need.'}</div>
             </div>
           </div>
           <div className="actions" aria-hidden="true">

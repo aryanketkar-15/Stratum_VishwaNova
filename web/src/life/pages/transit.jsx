@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import CityView from '../parts/city-view'
-import { age, clockText, LIMIT, skipTo, SUPPLIERS, tripMinutes } from '../store'
+import { age, clockText, GAP_MAX, LIMIT, skipTo, SUPPLIERS, tripMinutes } from '../store'
 import './transit.css'
 
 const POUR = 14 // minutes to pump one truck, as in the store
@@ -42,10 +42,11 @@ function advice(s, rows) {
   })
   const next = LOAD + tripMinutes(s) + POUR
   const slow = next > LIMIT || open.some((r) => r.endAge > LIMIT)
+  const wider = Math.min(GAP_MAX, s.gap + 10)
   if (s.pour === 'on' && s.trucks.length < 6 && (waiting.length > 0 || slow)) out.push({
-    key: 'gap', tone: slow ? 'red' : 'amber', title: `Space the next trucks ${s.gap + 10} min apart`,
+    key: 'gap', tone: slow ? 'red' : 'amber', title: wider > s.gap ? `Space the next trucks ${wider} min apart` : `The dispatch gap is already at its ${GAP_MAX} min maximum`,
     why: `${waiting.length} waiting at gate, dispatch gap ${s.gap} min, next truck needs about ${next} min from batching to poured.`,
-    button: `Set gap to ${s.gap + 10} min`, run: (act) => act('set', { values: { gap: s.gap + 10 } }),
+    ...(wider > s.gap && { button: `Set gap to ${wider} min`, run: (act) => act('set', { values: { gap: wider } }) }),
   })
   else if (waiting.length > 1) out.push({ key: 'queue', tone: 'amber', title: `${waiting.length} trucks waiting at the gate`, why: 'Verify codes on the arrival screen so the pumps can start.', stage: 'arrival' })
   return out

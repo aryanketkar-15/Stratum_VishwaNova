@@ -4,6 +4,7 @@ import { api, session } from './api'
 import '@fontsource/dm-sans/latin-500.css'
 import '@fontsource/dm-sans/latin-700.css'
 import { Scene } from './Journey'
+import { Guard } from './ui'
 import './styles.css'
 
 // split so phones do not download the dashboard, and the reverse
@@ -44,15 +45,18 @@ function App() {
   const [user, setUser] = useState(session.get)
   useEffect(() => {
     const out = () => { session.clear(); setUser(null) }
+    // another tab signed in or out: all tabs share one account
+    const follow = (e) => { if (e.key === 'session' || e.key === null) setUser(session.get()) }
     window.addEventListener('signed-out', out)
-    return () => window.removeEventListener('signed-out', out)
+    window.addEventListener('storage', follow)
+    return () => { window.removeEventListener('signed-out', out); window.removeEventListener('storage', follow) }
   }, [])
 
   if (!user) return <Login done={(s) => { session.set(s); setUser(s) }} />
   // signing out keeps unsent phone entries; they are sent when the same user returns
   const signOut = () => { session.clear(); setUser(null) }
   return (
-    <Suspense fallback={<main><p>Loading...</p></main>}>
+    <Suspense key={user.username} fallback={<main><p>Loading...</p></main>}>
       {['site', 'lab'].includes(user.role) ? <Phone role={user.role} signOut={signOut} /> : <Dashboard role={user.role} signOut={signOut} />}
     </Suspense>
   )
@@ -65,7 +69,7 @@ window.addEventListener('vite:preloadError', (e) => {
   location.reload()
 })
 
-createRoot(document.getElementById('root')).render(<App />)
+createRoot(document.getElementById('root')).render(<Guard><App /></Guard>)
 
 // keep the app opening without signal (needs HTTPS or localhost; not used on the dev server)
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {

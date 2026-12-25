@@ -3,12 +3,13 @@
 Each screen is one file, `pages/<id>.jsx`, with a default export:
 
 ```jsx
-export default function Screen({ s, act, party, go }) {}
+export default function Screen({ s, act, party, decider, go }) {}
 ```
 
 - `s`: the shared simulation state (read `store.js`; never mutate it).
 - `act(type, data)`: the only way to change it (see `reduce` in `store.js`).
-- `party`: `'developer'` or `'rmc'`. `go(stageId)`: open another stage.
+- `party`: `'developer'` or `'rmc'`. `go(stageId)`: open another stage. The open stage is in the address, `#process/<id>`.
+- `decider`: true for builder and qa, the only logins that may hold or release a payment (the same rule as the server).
 
 Ids: overview, supplier, order, materials, procurement, dispatch, batching, quality, transit, arrival, pumping, lab, billing, rmc.
 

@@ -59,7 +59,7 @@ function Report({ s, close }) {
   )
 }
 
-function Investigation({ s, t, act, go }) {
+function Investigation({ s, t, act, decider, go }) {
   const c = cause(s, t)
   const weak = result(t)[0] === 'red'
   return (
@@ -84,7 +84,8 @@ function Investigation({ s, t, act, go }) {
               otherTrucks: s.trucks.filter((x) => x.id !== t.id).map((x) => ({ truck: x.id, waterAddedLitres: x.water, ageAtPourMin: age(s, x), cube7: x.cube7, cube28: x.cube28 })),
             }} />
           <div className="actions">
-            <button className="danger" disabled={t.decision === 'hold'} onClick={() => act('decide', { id: t.id, decision: 'hold', note: `NDT on bay ${t.bay} pending` })}>{t.decision === 'hold' ? 'Payment held' : 'Hold payment for this truck'}</button>
+            {t.decision === 'hold' ? <span className="badge red">Payment held</span>
+              : decider && <button className="danger" onClick={() => act('decide', { id: t.id, decision: 'hold', note: `NDT on bay ${t.bay} pending` })}>Hold payment for this truck</button>}
             <button onClick={() => go('billing')}>Open billing</button>
           </div>
         </>
@@ -93,7 +94,7 @@ function Investigation({ s, t, act, go }) {
   )
 }
 
-export default function Lab({ s, act, go }) {
+export default function Lab({ s, act, decider, go }) {
   const [picked, setPicked] = useState(null)
   const [report, setReport] = useState(false)
 
@@ -156,7 +157,7 @@ export default function Lab({ s, act, go }) {
         </table></div>
       </section>
 
-      {has7 && <Investigation s={s} t={truck} act={act} go={go} />}
+      {has7 && <Investigation s={s} t={truck} act={act} decider={decider} go={go} />}
     </>
   )
 }

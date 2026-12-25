@@ -323,8 +323,7 @@ export function createCity(host, { view = 'route', onPick } = {}) {
         }
         m.label.el.className = `city-tag ${t.status}${t.on ? ' on' : ''}`
       }
-      const poured = next.trucks.filter((t) => t.status === 'done').length
-      world.bays.forEach((bay, i) => { bay.visible = i < poured })
+      world.bays.forEach((m) => { m.visible = next.trucks.some((t) => t.bay === m.name && t.status === 'done') }) // trucks can finish out of order
       routeMat.color.set(routeColour[next.traffic])
       kick()
     },

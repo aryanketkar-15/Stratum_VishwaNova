@@ -84,7 +84,7 @@ npm run build --prefix web
 
 ### Demo accounts
 
-The password for all of them is `demo1234`. It works in demo mode only.
+The password for all of them is `demo1234`. It works in demo mode only: without `DEMO_MODE=1` the server refuses to start while any user still has it.
 
 | User | What they do |
 | --- | --- |
@@ -147,12 +147,14 @@ The [Dockerfile](Dockerfile) serves the app and API from one container, and [ren
 
 `render.yaml` turns demo mode **on**. Before real use:
 
-1. Remove `DEMO_MODE` and start with an empty database.
+1. Remove `DEMO_MODE` and start with an empty database. If you reuse the demo database, change every `demo1234` password first with the command in step 3; the server names the users and does not start until you do.
 2. Set `SECRET_KEY` and `SEED_PASSWORD`.
 3. Give each person their own password, from the `api` folder: `python -m app.manage <user> <role> [plant]`
 4. Set up PostgreSQL backups.
 
-Changing `SECRET_KEY` signs everyone out.
+Changing `SECRET_KEY` signs everyone out. Changing a person's password signs that person out everywhere.
+
+Sign-in allows 5 tries a minute per address and 20 per username. An address that signed in as that user in the last day skips the second limit, until the server restarts; from a new address, someone else's guessing can delay a sign-in. If your proxy reaches the app from a public address, set `FORWARDED_ALLOW_IPS` to it, or all visitors count as one address.
 
 ## Tests
 
@@ -164,10 +166,10 @@ cd api; .venv/Scripts/python -m pytest -q
 
 The tests use a separate `pour_test` database, which they drop and recreate. They cover the backend.
 
-The simulation and 3D helpers have their own checks:
+The simulation, 3D helpers and offline queue have their own checks:
 
 ```powershell
-cd web; Get-ChildItem src/life -Recurse -Filter *.test.mjs | ForEach-Object { node $_.FullName }
+cd web; Get-ChildItem src -Recurse -Filter *.test.mjs | ForEach-Object { node $_.FullName }
 ```
 
 The screens themselves have no automated tests.
@@ -200,5 +202,10 @@ The **Whole journey** animation uses [Remotion](https://www.remotion.dev/docs/li
 - The IS 456 and IS 4926 thresholds need a civil engineer's check.
 - Hindi and Marathi wording needs a native speaker; server error messages are in English.
 - Each floor has six fixed bays, A1 to C2.
-- If someone rewrites the whole hash chain, only a checkpoint kept outside the system reveals it.
+- If someone with database access rewrites a whole hash chain, or deletes a load's newest entries, only a checkpoint saved after those entries reveals it. Only the copy you keep outside the system is reliable: the stored checkpoints refuse ordinary edits, but the same person can remove that protection and change them.
+- A load whose history was changed is held and left out of the Tally file. The app has no way to release it.
+- An impossible device time is limited to what the server knows and shown on the truck record. A believable but false one is not caught.
+- The 7 and 28 day cube rules count from when the server received the pour, so an entry that synced late waits longer.
+- A batch counts as a repeat, and is refused, when the truck and batch time match an earlier one on the order, or the truck, volume, lot and all actual weights match one from the same day. A repeat with changed weights and time is not caught.
+- Waiting is counted from at most 15 minutes before the arrival was reported, so the plant's system must report arrivals as they happen.
 - One server process: built for a few sites, not thousands of trucks a day.

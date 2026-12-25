@@ -5,19 +5,20 @@ import html
 import io
 import json
 import logging
+import re
 import secrets
 import threading
 import time
 import xml.etree.ElementTree as ET
 from contextlib import asynccontextmanager
-from datetime import timedelta
+from datetime import timedelta, timezone
 from pathlib import Path
 from typing import Annotated, Literal
 
-import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator, model_validator
 
 from . import ai, auth, db, demo, ledger, logic, notify
 
@@ -69,10 +70,12 @@ MAX_BODY = 2_000_000
 
 @app.middleware("http")
 async def guard(request: Request, call_next):
-    if "chunked" in request.headers.get("transfer-encoding", ""):
+    if "transfer-encoding" in request.headers:
         return JSONResponse({"detail": "Content-Length required"}, status_code=411)
     if int(request.headers.get("content-length") or 0) > MAX_BODY:
         return JSONResponse({"detail": "Upload too large"}, status_code=413)
+    if logic.CONTROL.search(request.scope["path"]):  # no such record or file, and PostgreSQL refuses NUL
+        return JSONResponse({"detail": "Not found"}, status_code=404)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
@@ -86,16 +89,27 @@ async def guard(request: Request, call_next):
     return response
 
 
+def problem(errors):
+    """First validation error as one line. It may quote the client's own keys, which UTF-8 cannot always encode."""
+    where = ".".join(str(p) for p in errors[0]["loc"] if p != "body")
+    return f"{where or 'value'}: {errors[0]['msg'].removeprefix('Value error, ')}"[:300].encode("utf-8", "backslashreplace").decode()
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid(_request, e):
+    return JSONResponse({"detail": problem(e.errors())}, status_code=422)
+
+
 def current_user(request: Request):
     header = request.headers.get("authorization", "")
     try:
-        name = auth.read_token(header.removeprefix("Bearer "))
+        token = auth.read_token(header.removeprefix("Bearer "))
     except ValueError:
-        name = None
-    if name:
+        token = None
+    if token:
         with db.connect() as conn:
-            user = conn.execute("SELECT username, role, plant, chat_id FROM users WHERE username=%s", (name,)).fetchone()
-        if user:
+            user = conn.execute("SELECT username, password, role, plant, chat_id FROM users WHERE username=%s", (token[0],)).fetchone()
+        if user and secrets.compare_digest(auth.password_tag(user.pop("password")).encode(), token[1].encode()):
             return user
     raise HTTPException(401, "Please sign in")
 
@@ -110,8 +124,19 @@ def require(*roles):
 
 # ---------- models ----------
 
+MULTILINE = {"note", "reason", "override_reason", "csv"}
+
+
 class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, allow_inf_nan=False)
+
+    @field_validator("*")
+    @classmethod
+    def no_control_characters(cls, value, info):
+        if isinstance(value, str) and info.field_name != "password" and (
+                logic.CONTROL.search(value) or (info.field_name not in MULTILINE and re.search(r"[\t\n\r]", value))):
+            raise ValueError("contains characters that cannot be stored")
+        return value
 
 
 Text = Field(min_length=1, max_length=80)
@@ -121,7 +146,7 @@ PHOTO = Field(max_length=800_000, pattern=r"^data:image/(jpeg|png);base64,[A-Za-
 
 class Login(Strict):
     username: str = Field(max_length=40)
-    password: str = Field(max_length=200)
+    password: Annotated[str, StringConstraints(strip_whitespace=False, max_length=200)]
 
 
 class Weights(Strict):
@@ -238,8 +263,7 @@ def parse(model, data):
     try:
         return model.model_validate(data).model_dump()
     except ValidationError as e:
-        first = e.errors()[0]
-        raise HTTPException(422, f"{'.'.join(map(str, first['loc'])) or 'value'}: {first['msg']}") from None
+        raise HTTPException(422, problem(e.errors())) from None
 
 
 def valid_time(value):
@@ -247,31 +271,56 @@ def valid_time(value):
         return None
     try:
         t = logic.parse_ts(value)
-    except ValueError:
+        if t.tzinfo is None:
+            raise HTTPException(422, "Time must include a timezone")
+        return t.astimezone(timezone.utc).isoformat()
+    except (ValueError, OverflowError):
         raise HTTPException(422, "Time must be ISO 8601") from None
-    if t.tzinfo is None:
-        raise HTTPException(422, "Time must include a timezone")
-    return t.isoformat()
+
+
+def not_future(value):
+    if logic.parse_ts(value) > db.now() + timedelta(minutes=5):
+        raise HTTPException(422, "That time is in the future")
 
 
 # ---------- auth ----------
 
-failures: dict[str, list[float]] = {}
+attempts: dict[tuple, list[float]] = {}
+attempts_lock = threading.Lock()
+signed_in: dict[tuple, float] = {}  # (username, address) -> last success; forgotten on restart
+
+
+def limit_attempts(*limits):
+    """Count this attempt before the password is checked, so parallel guesses cannot slip past the limit."""
+    since = time.time() - 60
+    with attempts_lock:
+        if len(attempts) > 10_000:
+            for key in [k for k, times in attempts.items() if times[-1] < since]:
+                del attempts[key]
+        recent = {key: [t for t in attempts.get(key, []) if t > since] for key, _ in limits}
+        if any(len(recent[key]) >= most for key, most in limits):
+            raise HTTPException(429, "Too many attempts. Wait a minute.")
+        for key, times in recent.items():
+            attempts[key] = [*times, time.time()]
 
 
 @app.post("/api/login")
 def login(body: Login, request: Request):
-    key = f"{request.client.host if request.client else ''}:{body.username}"
-    recent = [t for t in failures.get(key, []) if t > time.time() - 60]
-    if len(recent) >= 5:
-        raise HTTPException(429, "Too many attempts. Wait a minute.")
+    here = (body.username, request.client.host if request.client else "")
+    anywhere = (body.username,)  # the address can be forged or changed, so it is not the only limit
+    # guessing from elsewhere must not lock out a person at an address they used in the last day
+    known = signed_in.get(here, 0) > time.time() - 86400
+    limit_attempts((here, 5), *([] if known else [(anywhere, 20)]))
     with db.connect() as conn:
         user = conn.execute("SELECT * FROM users WHERE username=%s", (body.username,)).fetchone()
-    if not user or not auth.check_password(body.password, user["password"]):
-        failures[key] = [*recent, time.time()]
+    if not auth.check_password(body.password, user["password"] if user else auth.DUMMY) or not user:
         raise HTTPException(401, "Wrong username or password")
-    failures.pop(key, None)
-    return {"token": auth.make_token(user["username"]), "username": user["username"], "role": user["role"]}
+    with attempts_lock:
+        attempts.pop(here, None)
+        if not known:
+            attempts.pop(anywhere, None)
+        signed_in[here] = time.time()
+    return {"token": auth.make_token(user["username"], user["password"]), "username": user["username"], "role": user["role"]}
 
 
 @app.get("/api/health")
@@ -291,13 +340,8 @@ def visible(user, loads):
 
 
 def public(user, s):
-    """Strip rates and amounts for site and lab, and photos from lists."""
+    """Strip rates and amounts for site and lab."""
     out = {**s}
-    for key in ("cube7", "cube28"):
-        if out[key]:
-            out[key] = {k: v for k, v in out[key].items() if k != "photo"}
-    if out["check"]:
-        out["check"] = {k: v for k, v in out["check"].items() if k != "photo"}
     if user["role"] not in MONEY:
         out.pop("amount")
         out["po"] = {k: v for k, v in out["po"].items() if "paise" not in k and k != "advance_pct"}
@@ -309,8 +353,10 @@ def public(user, s):
 @app.get("/api/state")
 def state(user=Depends(current_user)):
     with db.connect() as conn:
-        loads = visible(user, db.all_loads(conn))
-        pos = [{"id": r["id"], **json.loads(r["data"])} for r in conn.execute("SELECT * FROM purchase_orders ORDER BY id")]
+        loads, lost = db.snapshot(conn)
+        loads = visible(user, loads)
+        pos = [{"id": r["id"], **po} for r in conn.execute("SELECT * FROM purchase_orders ORDER BY id") if (po := db.read_po(r["data"]))]
+        damaged = db.damaged(conn)
         messages = conn.execute(
             "SELECT ts, role, text, load_id FROM messages WHERE (%s IN ('builder','qa') OR role=%s) "
             "AND (%s::text IS NULL OR plant=%s) ORDER BY seq DESC LIMIT 30",
@@ -321,6 +367,8 @@ def state(user=Depends(current_user)):
         "demo": auth.DEMO_MODE, "bays": logic.BAYS, "messages": messages, "server_time": db.now().isoformat(),
         "loads": [public(user, s) for s in open_loads],
     }
+    if user["role"] in ("builder", "qa", "accounts"):
+        out |= {"missing_loads": lost, "damaged_records": damaged}
     if user["role"] in MONEY:
         out["totals"] = logic.settlement(open_loads)
         out["scorecard"] = logic.scorecard(loads)
@@ -373,8 +421,8 @@ def advise(body: Ask, user=Depends(current_user)):
         raise HTTPException(403, "Your role cannot do this")
     try:
         facts = json.dumps(body.facts, allow_nan=False)
-    except ValueError:
-        raise HTTPException(422, "facts: numbers must be finite") from None
+    except (ValueError, RecursionError):
+        raise HTTPException(422, "facts: numbers must be finite and nesting shallow") from None
     if len(facts) > MAX_FACTS:
         raise HTTPException(413, "Too many facts")
     try:
@@ -385,22 +433,42 @@ def advise(body: Ask, user=Depends(current_user)):
 
 # ---------- writing ----------
 
+def same_batch(conn, data, batched_at):
+    """Id of a load that already records this batch: the same truck at the same time, or the same truck, volume, lot
+    and weights on the same day. Real batches never repeat every weight exactly."""
+    weights = f'"actual": {json.dumps(data["actual"], sort_keys=True)}'  # as db.append stores it
+    for r in conn.execute("SELECT load_id, device_ts, payload FROM events JOIN loads ON loads.id=load_id WHERE po_id=%s "
+                          "AND type='batched' AND (device_ts=%s OR strpos(payload, %s) > 0)", (data["po_id"], batched_at, weights)):
+        try:
+            old = json.loads(r["payload"])
+            same_truck = logic.truck_key(old["truck"]) == logic.truck_key(data["truck"])
+            if same_truck and (r["device_ts"] == batched_at or all(old[k] == data[k] for k in ("batch_date", "volume_m3", "lot", "actual"))):
+                return r["load_id"]
+        except (KeyError, TypeError, ValueError, RecursionError):  # damaged in the database: reported elsewhere
+            continue
+
+
 def create_load(conn, user, body: NewLoad):
     row = conn.execute("SELECT data FROM purchase_orders WHERE id=%s", (body.po_id,)).fetchone()
     if not row:
         raise HTTPException(404, f"Purchase order {body.po_id} not found")
-    po = json.loads(row["data"])
+    po = db.read_po(row["data"])
+    if not po:
+        raise HTTPException(409, f"Purchase order {body.po_id} is damaged. Save its terms again.")
     if user["role"] == "plant" and po["plant"] != user["plant"]:
         raise HTTPException(403, "That purchase order belongs to another plant")
     if po["archived"]:
         raise HTTPException(409, "Purchase order is closed")
     batched_at = valid_time(body.batched_at) or db.now().isoformat()
-    if logic.parse_ts(batched_at) > db.now() + timedelta(minutes=5):
-        raise HTTPException(422, "Batch time is in the future")
-    load_id = f"L-{secrets.token_hex(4).upper()}"
-    conn.execute("INSERT INTO loads VALUES (%s,%s)", (load_id, body.po_id))
+    not_future(batched_at)
+    if logic.parse_ts(batched_at).year < 2000:
+        raise HTTPException(422, "Batch time is too old")
     data = body.model_dump(exclude={"batched_at"})
     data |= {"po": po, "batch_date": str(logic.parse_ts(batched_at).astimezone(logic.IST).date())}
+    if twin := same_batch(conn, data, batched_at):
+        raise HTTPException(409, f"This batch for truck {body.truck} is already recorded as {twin}")
+    load_id = f"L-{secrets.token_hex(4).upper()}"
+    conn.execute("INSERT INTO loads VALUES (%s,%s)", (load_id, body.po_id))
     db.append(conn, load_id, "batched", data, user["username"], "machine", batched_at)
     return load_id
 
@@ -416,13 +484,17 @@ def new_load(body: NewLoad, user=Depends(require("plant", "builder"))):
 
 @app.post("/api/import-csv", status_code=201)
 def import_csv(body: CsvImport, user=Depends(require("plant", "builder"))):
-    rows = list(csv.DictReader(io.StringIO(body.csv.lstrip("\ufeff"))))
+    reader = csv.DictReader(io.StringIO(body.csv.lstrip("\ufeff")))
+    try:
+        rows = [(reader.line_num, row) for row in reader]
+    except csv.Error as e:
+        raise HTTPException(422, f"Line {reader.line_num + 1}: not a valid CSV file ({e})") from None
     if not rows or len(rows) > 500:
         raise HTTPException(422, "Send 1 to 500 rows with a header line")
-    ids = []
+    ids, seen = [], {}
     with db.connect() as conn:  # all rows or none
         db.lock(conn)
-        for n, row in enumerate(rows, start=2):
+        for n, row in rows:
             try:
                 load = NewLoad.model_validate({
                     "po_id": body.po_id, "truck": row.get("truck"), "volume_m3": row.get("volume_m3"),
@@ -431,10 +503,13 @@ def import_csv(body: CsvImport, user=Depends(require("plant", "builder"))):
                     "target": {m: row.get(f"target_{m}") for m in logic.MATERIALS},
                     "actual": {m: row.get(f"actual_{m}") for m in logic.MATERIALS},
                 })
+                if (same := seen.setdefault(load.model_dump_json(), n)) != n:
+                    raise HTTPException(422, f"the same as line {same}")
                 ids.append(create_load(conn, user, load))
             except ValidationError as e:
-                first = e.errors()[0]
-                raise HTTPException(422, f"Line {n}: {'.'.join(map(str, first['loc']))}: {first['msg']}") from None
+                raise HTTPException(422, f"Line {n}: {problem(e.errors())}") from None
+            except HTTPException as e:
+                raise HTTPException(e.status_code, f"Line {n}: {e.detail}") from None
         changed(conn)
     return {"ids": ids}
 
@@ -449,20 +524,26 @@ def add_event(load_id: str, body: NewEvent, user=Depends(current_user)):
     data = parse(model, body.data)
     # a client clock is only trusted for machine feeds, or kept beside server time for offline entries
     device_ts = valid_time(body.device_ts) if source == "machine" or body.offline else None
+    if body.offline and not device_ts:
+        raise HTTPException(422, "An offline entry needs device_ts, the phone's time")
     with db.connect() as conn:
         db.lock(conn)
-        if body.client_id and conn.execute("SELECT 1 FROM events WHERE client_id=%s AND actor=%s",
-                                           (body.client_id, user["username"])).fetchone():
+        used = body.client_id and conn.execute("SELECT load_id, type, actor FROM events WHERE client_id=%s", (body.client_id,)).fetchone()
+        if used:
+            if used != {"load_id": load_id, "type": body.type, "actor": user["username"]}:
+                raise HTTPException(409, "This entry ID was already used for another entry")
             return {"ok": True, "duplicate": True}
         loads = db.all_loads(conn)
         s = find(loads, user, load_id)
+        if source == "machine" and device_ts:  # these times set the waiting charge
+            not_future(device_ts)
+            earlier = max(s["batched_at"], (body.type == "site_arrival" and s["exit_at"]) or "")
+            if logic.minutes(device_ts, earlier) > 5:  # an honest clock can be a little behind; build_load evens that out
+                raise HTTPException(422, "That time is before an earlier step of this load")
         targets = apply_rules(body, data, s, loads)
         for target, payload in targets:
             client_id = body.client_id and (body.client_id if target == load_id else f"{body.client_id}:{target}")
-            try:
-                db.append(conn, target, body.type, payload, user["username"], source, device_ts, client_id)
-            except psycopg.errors.UniqueViolation:
-                raise HTTPException(409, "This entry ID was already used") from None
+            db.append(conn, target, body.type, payload, user["username"], source, device_ts, client_id)
         changed(conn)
     return {"ok": True, "loads": [t for t, _ in targets]}
 
@@ -485,6 +566,8 @@ def apply_rules(body, data, s, loads):
         # offline entries are never refused for this: the pour has happened and must stay on record
         if warn and not body.offline and len(data["override_reason"] or "") < 3:
             no("This load has a warning. Give a reason to accept it.")
+    if kind in ("confirm_hold", "resolve") and s["compromised"]:
+        no(f"This record cannot be trusted ({s['compromised']}). Its payment stays on hold.")
     if kind == "confirm_hold" and not (s["status"] in ("review", "held") and not s["confirmed"] and not s["resolution"]):
         no("There is no failed result waiting for confirmation")
     if kind == "plant_reply" and s["status"] not in ("review", "held"):
@@ -499,7 +582,7 @@ def apply_rules(body, data, s, loads):
     key = "cube7" if data["age"] == 7 else "cube28"
     if s[key] and not (data["age"] == 28 and s[key]["outcome"] == "suspect"):
         no(f"The {data['age']}-day result is already recorded")
-    if not auth.DEMO_MODE and db.now() - logic.parse_ts(s["checked_at"]) < timedelta(days=data["age"]):
+    if not auth.DEMO_MODE and db.now() - logic.parse_ts(s["check"]["recorded_at"]) < timedelta(days=data["age"]):
         no(f"This concrete is not {data['age']} days old yet")
     if s[key]:  # retest: replaces the suspect result on every load the old sample spoke for
         covers = [x["id"] for x in loads if x[key] and x[key]["sample_of"] == s[key]["sample_of"]]
@@ -518,6 +601,7 @@ def save_po(po_id: str, body: PurchaseOrder, user=Depends(require("builder"))):
     if not po_id.replace("-", "").isalnum() or len(po_id) > 40:
         raise HTTPException(422, "Order number: letters, digits and dashes only")
     with db.connect() as conn:
+        db.lock(conn)
         demo.put_po(conn, po_id, body.model_dump())
         changed(conn)
     return {"ok": True}
@@ -540,10 +624,9 @@ def checkpoint(user=Depends(require("builder", "qa", "plant"))):
 def tamper_test(load_id: str, user=Depends(require("builder", "qa"))):
     """Alter a copy in memory and show that verification catches it. Nothing is written."""
     with db.connect() as conn:
+        find(db.all_loads(conn), user, load_id)
         events = db.events_of(conn, load_id)
         heads = db.checkpoint_heads(conn, load_id)
-    if not events:
-        raise HTTPException(404, "Load not found")
     copy = [dict(e) for e in events]
     target = next((e for e in copy if e["type"] == "site_check"), copy[0])
     data = json.loads(target["payload"])
@@ -573,13 +656,13 @@ def tally(user=Depends(require("builder", "accounts"))):
         for tag, text in (("DATE", day), ("VOUCHERTYPENAME", "Purchase"), ("REFERENCE", s["id"]),
                           ("PARTYLEDGERNAME", s["plant"]),
                           ("NARRATION", f"{s['volume_m3']:g} m3 {s['grade']}, truck {s['truck']}, {s['po_id']}")):
-            ET.SubElement(v, tag).text = text
+            ET.SubElement(v, tag).text = logic.CONTROL.sub("", text)
         value = f"{payable / 100:.2f}"
         # Tally convention: credit is positive with ISDEEMEDPOSITIVE=No, debit is negative with Yes
         for name, positive, amount in ((s["plant"], "No", value), ("Ready Mix Concrete Purchases", "Yes", "-" + value)):
             entry = ET.SubElement(v, "ALLLEDGERENTRIES.LIST")
             for tag, text in (("LEDGERNAME", name), ("ISDEEMEDPOSITIVE", positive), ("AMOUNT", amount)):
-                ET.SubElement(entry, tag).text = text
+                ET.SubElement(entry, tag).text = logic.CONTROL.sub("", text)
     return Response(ET.tostring(envelope, encoding="utf-8"), media_type="application/xml",
                     headers={"Content-Disposition": "attachment; filename=stratum-tally.xml"})
 
@@ -605,15 +688,24 @@ def demo_reset(user=Depends(require("builder"))):
     return {"ok": True}
 
 
+MAX_SOCKETS = 200
+sockets = 0
+
+
 @app.websocket("/ws")
 async def live(ws: WebSocket):
     """Sends a bare 'changed' ping; data is fetched over the authenticated API."""
+    global sockets
     await ws.accept()
+    if sockets >= MAX_SOCKETS:  # clients still refresh every 15 s without it
+        return await ws.close(1013)
+    sockets += 1
     seen = version
     try:
         while True:
             try:
-                await asyncio.wait_for(ws.receive_text(), timeout=1)
+                if (await asyncio.wait_for(ws.receive(), timeout=1))["type"] == "websocket.disconnect":
+                    break
             except asyncio.TimeoutError:
                 pass
             if version != seen:
@@ -621,6 +713,8 @@ async def live(ws: WebSocket):
                 await ws.send_text("changed")
     except (WebSocketDisconnect, RuntimeError):
         pass
+    finally:
+        sockets -= 1
 
 
 DIST = (Path(__file__).resolve().parents[2] / "web" / "dist").resolve()
@@ -630,8 +724,12 @@ DIST = (Path(__file__).resolve().parents[2] / "web" / "dist").resolve()
 def web(path: str, request: Request):
     if path.startswith("api/") or not DIST.is_dir():
         raise HTTPException(404, "Not found")
-    file = (DIST / path).resolve()
-    if not (file.is_relative_to(DIST) and file.is_file()):
+    try:
+        file = (DIST / path).resolve()
+        found = file.is_relative_to(DIST) and file.is_file()
+    except (OSError, ValueError):  # for example a name longer than the file system allows
+        found = False
+    if not found:
         file = DIST / "index.html"
     # hashed assets never change; everything else must be revalidated or updates stay invisible
     cache = "public, max-age=31536000, immutable" if file.parent.name == "assets" else "no-cache"

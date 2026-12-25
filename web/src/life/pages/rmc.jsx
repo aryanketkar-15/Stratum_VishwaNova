@@ -1,6 +1,7 @@
 // RMC desk: the plant manager's working view. Everything is derived from the shared state.
 import { CAPACITY, age, amount, BAYS, clockText, CUSTOMERS, DEVELOPER, LIMIT, MATERIALS, money, PROJECT, shortfall, need, remainingM3,
   SUPPLIERS, total, tripMinutes, TRUCK_M3, VENDORS, } from '../store'
+import { reconcile } from '../parts/billing-calc'
 import './rmc.css'
 
 // shortcut: storage sizes and fleet size live here, move to store.js if another screen needs them
@@ -107,9 +108,8 @@ export default function Screen({ s, act, go }) {
   const started = s.log.find((e) => e.text.startsWith('Pour started'))?.at
   const planned = s.pour === 'done' ? target : started == null ? 0 : Math.min(target, TRUCK_M3 * (Math.floor((s.now - started) / s.gap) + 1))
 
-  const bill = { payable: 0, held: 0, pending: 0 }
-  let waiting = 0
-  for (const t of s.trucks) { bill[money(s, t)] += total(s, t); waiting += amount(s, t).waiting }
+  const { by: bill, billed } = reconcile(s)
+  const waiting = billed.reduce((a, t) => a + amount(s, t).waiting, 0)
 
   return (
     <div className="rmc">

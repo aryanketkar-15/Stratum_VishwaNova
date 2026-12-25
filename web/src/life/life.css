@@ -21,6 +21,8 @@
 .life-log li { background: none; border-left: 3px solid currentColor; padding: .25rem 0 .25rem .6rem; margin-bottom: .5rem; font-size: var(--s1); animation: rise .3s var(--ease) both; }
 .life-log li p { margin: 0; color: var(--ink); }
 .life-log time { color: var(--muted); margin-right: .5rem; }
+.life-view:focus { outline: none; }
+.life .actions button { white-space: normal; }
 main:has(.life) { max-width: 1440px; }
 .top nav button { padding-inline: .55rem; }
 @media (max-width: 600px) {

@@ -1,9 +1,9 @@
 import { Html5Qrcode } from 'html5-qrcode'
 import { useEffect, useRef, useState } from 'react'
-import { api, minutesSince, useLive } from './api'
+import { api, ApiError, minutesSince, useLive } from './api'
 import { ConfirmButton } from './Dialog'
 import { LANGS, translator } from './i18n'
-import { dismissFailed, failed, flush, queued, submit } from './offline'
+import { damaged, dismissDamaged, dismissFailed, failed, flush, queued, submit } from './offline'
 
 const BAYS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2']
 
@@ -62,8 +62,6 @@ function PhotoInput({ label, value, onChange }) {
 }
 
 function Elapsed({ t, load }) {
-  const [, tick] = useState(0)
-  useEffect(() => { const id = setInterval(() => tick((n) => n + 1), 15000); return () => clearInterval(id) }, [])
   const age = minutesSince(load.batched_at), limit = load.po.time_limit_min
   const level = age >= limit ? 'over' : age >= 0.75 * limit ? 'soon' : 'ok'
   return (
@@ -81,13 +79,16 @@ function SiteForm({ t, load, done }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
+  // the whole form follows the time, so the reason is asked for as soon as the limit is reached
+  const [, tick] = useState(0)
+  useEffect(() => { const id = setInterval(() => tick((n) => n + 1), 15000); return () => clearInterval(id) }, [])
   const { slump_min, slump_max, time_limit_min } = load.po
   const badSlump = f.slump !== '' && (+f.slump < slump_min || +f.slump > slump_max)
   const needsReason = badSlump || minutesSince(load.batched_at) >= time_limit_min
 
   async function send(type, data) {
     setBusy(true); setError('')
-    try { done(await submit(load.id, type, data)) } catch (e) { setError(e.message) }
+    try { done(await submit(load.id, type, data)) } catch (e) { setError(e.full ? t('full') : e.message) }
     setBusy(false)
   }
 
@@ -154,7 +155,7 @@ function LabForm({ t, load, done }) {
     setBusy(true); setError('')
     try {
       done(await submit(load.id, 'cube', { age, readings: readings.map(Number), photo, lat: place?.lat ?? null, lng: place?.lng ?? null }))
-    } catch (err) { setError(err.message) }
+    } catch (err) { setError(err.full ? t('full') : err.message) }
     setBusy(false)
   }
 
@@ -230,7 +231,7 @@ export default function Phone({ role, signOut }) {
       {state && !state.me.telegram && (
         <button className="link" onClick={async () => {
           try { setMessage(`${t('telegramSend')} ${(await api('/telegram/link-code', { method: 'POST' })).command}`) }
-          catch (e) { setMessage(e.message || t('offline')) }
+          catch (e) { setMessage(e instanceof ApiError ? e.message : t('offline')) }
         }}>{t('telegram')}</button>
       )}
       {offline && <div className="banner amber">{t('offline')}</div>}
@@ -241,6 +242,7 @@ export default function Phone({ role, signOut }) {
           <button onClick={dismissFailed}>{t('dismiss')}</button>
         </div>
       )}
+      {damaged() && <div className="banner red" role="alert">{t('damaged')} <button onClick={dismissDamaged}>{t('dismiss')}</button></div>}
       {message && <div className="banner blue" role="status">{message}</div>}
 
       {load ? (

@@ -1,9 +1,9 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { api, clock, rupees, STATUS, useLive } from './api'
+import { api, clock, rupees, statusOf, useLive } from './api'
 import { ConfirmButton, Modal } from './Dialog'
 import Journey from './Journey'
 import { Alerts, Disputes, Labels, Orders, Payments, Settings, Suppliers, Trucks } from './Pages'
-import { Badge, ErrorText, Totals, useAction } from './ui'
+import { Badge, ErrorText, Guard, Totals, useAction } from './ui'
 
 const Life = lazy(() => import('./life/Life'))
 
@@ -29,12 +29,13 @@ const timeCell = (l) => l.risk
   : `${l.age_min} min`
 
 // the one thing that needs a person now, with the way to act on it
-function Attention({ loads, open }) {
+function Attention({ loads, open, role }) {
   const by = (...statuses) => loads.find((l) => statuses.includes(l.status))
-  const failed = by('review'), held = by('held'), late = loads.find((l) => l.risk === 'over'), weak = by('retest', 'warning'), waiting = by('arrived')
+  const changed = loads.find((l) => l.compromised), failed = by('review'), held = by('held'), late = loads.find((l) => l.risk === 'over'), weak = by('retest', 'warning'), waiting = by('arrived')
   const [load, text, tone] =
-    failed ? [failed, `${failed.truck} failed its 28-day test. Confirm or release the hold.`, 'red']
-      : late ? [late, `${late.truck} is ${late.age_min} min old, past the ${late.po.time_limit_min} min limit.`, 'red']
+    changed ? [changed, `${changed.truck}: its record was changed. Its payment stays on hold.`, 'red']
+    : failed ? [failed, `${failed.truck} failed its 28-day test. ${['builder', 'qa'].includes(role) ? 'Confirm or release the hold.' : role === 'plant' ? 'Reply with your evidence.' : 'Builder or QA decides the payment.'}`, 'red']
+      : late ? [late, `${late.truck} is ${late.age_min} min old, at or past the ${late.po.time_limit_min} min limit.`, 'red']
         : weak ? [weak, `${weak.truck} has a weak or unclear cube result.`, 'amber']
           : held ? [held, `Payment for ${held.truck} is on hold.`, 'red']
             : waiting ? [waiting, `${waiting.truck} is waiting at the gate.`, 'blue'] : []
@@ -42,20 +43,22 @@ function Attention({ loads, open }) {
   return <div className={`attention ${tone}`}><p>{text}</p><button onClick={() => open(load.id)}>Open truck record</button></div>
 }
 
-function PourMap({ state, open, go }) {
+function PourMap({ state, open, go, role }) {
   // one map per floor: default to the floor of the newest truck
   const projects = [...new Set(state.loads.map((l) => l.po.project))]
   const [chosen, setChosen] = useState('')
   const project = projects.includes(chosen) ? chosen : projects.at(-1)
   const here = state.loads.filter((l) => l.po.project === project)
   const bays = state.bays.map((bay) => {
-    const [top, ...rest] = here.filter((l) => l.bay === bay).sort((a, b) => STATUS[b.status][2] - STATUS[a.status][2])
-    return { bay, load: top, more: rest.length, tone: top ? STATUS[top.status][1] : 'grey' }
+    const [top, ...rest] = here.filter((l) => l.bay === bay).sort((a, b) => statusOf(b.status)[2] - statusOf(a.status)[2])
+    return { bay, load: top, more: rest.length, tone: top ? statusOf(top.status)[1] : 'grey' }
   })
   const coming = state.loads.filter((l) => !l.check && !l.rejected)
   return (
     <>
-      <Attention loads={state.loads} open={open} />
+      {state.missing_loads?.length > 0 && <div className="attention red" role="alert"><p>Records deleted or damaged in the database: {state.missing_loads.join(', ')}. Restore them from a backup before paying.</p></div>}
+      {state.damaged_records?.length > 0 && <div className="attention red" role="alert"><p>Cannot be read from the database: {state.damaged_records.join(', ')}. Save the order again or restore a backup.</p></div>}
+      <Attention loads={state.loads} open={open} role={role} />
       {state.totals && <Totals totals={state.totals} />}
       <h2>{project || 'Pour zones'}</h2>
       {projects.length > 1 && <label>Floor<select value={project} onChange={(e) => setChosen(e.target.value)}>{projects.map((p) => <option key={p}>{p}</option>)}</select></label>}
@@ -75,7 +78,7 @@ function Chart({ forensics }) {
   return (
     <figure>
       <div className="chart" role="img" aria-label={`Strength in MPa, target ${forensics.fck}: ${forensics.cohort.map((c) => `truck ${c.truck}, ${c.avg}`).join('; ')}`}>
-        <div className="target" style={{ bottom: `${(forensics.fck / max) * 100}%` }}><span>target {forensics.fck}</span></div>
+        <div className="target" style={{ bottom: `${(forensics.fck / max) * 100}%` }}></div>
         {forensics.cohort.map((c) => (
           <div key={c.id} className="bar">
             <span>{c.avg}</span>
@@ -84,7 +87,7 @@ function Chart({ forensics }) {
         ))}
       </div>
       <div className="labels" aria-hidden="true">{forensics.cohort.map((c) => <span key={c.id}>{c.truck.slice(-4)}</span>)}</div>
-      <figcaption>28-day strength (MPa) against comparable trucks</figcaption>
+      <figcaption>28-day strength (MPa) against comparable trucks. Dashed line: target {forensics.fck} MPa</figcaption>
     </figure>
   )
 }
@@ -107,13 +110,14 @@ function Drawer({ id, role, version, close, refresh }) {
   const [note, setNote] = useState('')
   const [tamper, setTamper] = useState(null)
   const [loadError, setLoadError] = useState('')
-  const fetchLoad = () => api(`/loads/${id}`).then((l) => { setLoad(l); setLoadError('') }).catch((e) => setLoadError(e.message))
+  const fetchLoad = () => api(`/loads/${id}`).then((l) => { setLoad(l); setLoadError('') }).catch((e) => setLoadError(e.status === 404 ? `The record of ${id} is not available. It may have been deleted or damaged in the database, or belong to another plant.` : e.message))
   const { error, busy, run } = useAction(async () => { setNote(''); await fetchLoad(); await refresh() })
   useEffect(() => { fetchLoad() }, [id, version])
   const act = (type, data) => run(() => api(`/loads/${id}/events`, { method: 'POST', body: { type, data } }))
   const decider = role === 'qa' || role === 'builder'
-  const canConfirm = load && decider && ['review', 'held'].includes(load.status) && !load.confirmed && !load.resolution
-  const canResolve = load && decider && (['review', 'held'].includes(load.status) || (load.over_po && load.status === 'safe'))
+  const decidable = load && decider && !load.compromised // the server refuses a decision on a changed record
+  const canConfirm = decidable && ['review', 'held'].includes(load.status) && !load.confirmed && !load.resolution
+  const canResolve = decidable && (['review', 'held'].includes(load.status) || (load.over_po && load.status === 'safe'))
   const canReply = load && role === 'plant' && ['review', 'held'].includes(load.status)
 
   return (
@@ -125,6 +129,8 @@ function Drawer({ id, role, version, close, refresh }) {
           <h2><span className="code">{load.truck}</span> <Badge status={load.status} /></h2>
           <p className="muted"><span className="code">{load.id}</span> · {load.plant} · {load.grade} · {load.volume_m3} m³ · lot {load.lot}{load.bay && ` · bay ${load.bay}`}</p>
           {load.amount && <p><strong>{rupees(load.amount.total)}</strong> <span className="muted">concrete {rupees(load.amount.concrete)}, pump {rupees(load.amount.pump)}, waiting {rupees(load.amount.waiting)}</span></p>}
+
+          {load.compromised && <p className="banner red" role="alert">This record cannot be trusted: {load.compromised}. No decision can be made on it, and its payment stays on hold.</p>}
 
           {load.forensics && (
             <section className="card">
@@ -161,7 +167,7 @@ function Drawer({ id, role, version, close, refresh }) {
             <ol className="timeline">
               {load.timeline.map((e) => (
                 <li key={e.hash}>
-                  <strong>{EVENT_NAMES[e.type]}</strong> <span className="muted">{clock(e.device_ts || e.ts)} · {e.actor}{e.source === 'machine' ? ' (machine)' : ''}{e.device_ts && e.source === 'human' ? ' · saved offline' : ''}</span>
+                  <strong>{EVENT_NAMES[e.type] ?? e.type}</strong> <span className="muted">{clock(e.device_ts || e.ts)} · {e.actor}{e.source === 'machine' ? ' (machine)' : ''}{e.device_ts && e.source === 'human' ? ' · saved offline' : ''}</span>
                   <div>{detail(e)}</div>
                   {e.data.photo && <img className="preview" src={e.data.photo} alt={`Photo for ${EVENT_NAMES[e.type]}`} />}
                   <code title={e.hash}>{e.hash.slice(0, 16)}</code>
@@ -189,8 +195,9 @@ export default function Dashboard({ role, signOut }) {
     map: 'Pour map', process: 'Live process', ...(role === 'plant' && { rmcdesk: 'RMC desk' }), trucks: 'Trucks', payments: 'Payments', disputes: 'Disputes', suppliers: 'Suppliers',
     ...(['builder', 'plant'].includes(role) && { orders: 'Orders' }), labels: 'QR labels', alerts: 'Alerts', settings: 'Settings',
   }
-  const go = (t) => { setTab(t); location.hash = t }
-  const current = tabs[tab] ? tab : 'map'
+  const [page, stage] = tab.split('/') // #process/lab is a stage of the live process
+  const current = Object.hasOwn(tabs, page) ? page : 'map'
+  const go = (t) => { if (t !== current) { setTab(t); location.hash = t } }
   useEffect(() => {
     const sync = () => setTab(location.hash.slice(1) || 'map')
     window.addEventListener('hashchange', sync)
@@ -214,8 +221,8 @@ export default function Dashboard({ role, signOut }) {
       <main id="content" tabIndex={-1}>
         <h1 className="sr-only">{tabs[current]}</h1>
         <div key={current} className="view">
-        {current === 'map' && <PourMap state={state} open={setSelected} go={go} />}
-        {(current === 'process' || current === 'rmcdesk') && <Suspense fallback={<Skeleton label="Loading" />}><Life view={current === 'rmcdesk' ? 'rmc' : 'process'} role={role} /></Suspense>}
+        {current === 'map' && <PourMap state={state} open={setSelected} go={go} role={role} />}
+        {(current === 'process' || current === 'rmcdesk') && <Guard><Suspense fallback={<Skeleton label="Loading" />}><Life view={current === 'rmcdesk' ? 'rmc' : 'process'} role={role} stage={stage} /></Suspense></Guard>}
         {current === 'trucks' && <Trucks loads={state.loads} open={setSelected} go={go} canImport={['builder', 'plant'].includes(role)} />}
         {current === 'payments' && <Payments state={state} open={setSelected} role={role} />}
         {current === 'disputes' && <Disputes state={state} open={setSelected} go={go} />}

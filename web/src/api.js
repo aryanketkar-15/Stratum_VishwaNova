@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
 
+// saved data can be damaged; anything that is not what the screens need counts as missing
+function saved(key, ok) {
+  try {
+    const value = JSON.parse(localStorage.getItem(key))
+    return ok(value) ? value : null
+  } catch { return null }
+}
+
 export const session = {
-  get: () => JSON.parse(localStorage.getItem('session') || 'null'),
+  get: () => saved('session', (s) => typeof s?.token === 'string' && typeof s.role === 'string'),
   set: (s) => localStorage.setItem('session', JSON.stringify(s)),
   clear: () => { localStorage.removeItem('session'); localStorage.removeItem('state') },
 }
@@ -12,31 +20,39 @@ export class ApiError extends Error {
 
 export async function api(path, { method = 'GET', body, raw } = {}) {
   const token = session.get()?.token
+  // the browser's own wording ("Failed to fetch") means nothing to a user
   const res = await fetch('/api' + path, {
     method,
     headers: { ...(token && { Authorization: 'Bearer ' + token }), ...(body && { 'Content-Type': 'application/json' }) },
     body: body && JSON.stringify(body),
-  })
+  }).catch(() => { throw new Error('No connection to the server') })
   if (!res.ok) {
     const detail = (await res.json().catch(() => ({}))).detail
-    if (res.status === 401 && token) window.dispatchEvent(new Event('signed-out'))
+    // a late refusal of an earlier sign-in must not end the current one
+    if (res.status === 401 && token && token === session.get()?.token) window.dispatchEvent(new Event('signed-out'))
     throw new ApiError(res.status, typeof detail === 'string' ? detail : `Request failed (${res.status})`)
   }
   return raw ? res.blob() : res.json()
 }
 
+const usable = (s) => ['loads', 'bays', 'messages', 'purchase_orders'].every((k) => Array.isArray(s?.[k])) && !!s.me && s.me.username === session.get()?.username
+
 // Server state, refreshed on a websocket ping and every 15 s. Kept on the device for offline use.
 export function useLive() {
-  const [state, setState] = useState(() => JSON.parse(localStorage.getItem('state') || 'null'))
+  const [state, setState] = useState(() => saved('state', usable))
   const [error, setError] = useState('')
   const [offline, setOffline] = useState(false)
 
   const refresh = useCallback(async () => {
+    const token = session.get()?.token
+    const stale = () => token !== session.get()?.token // someone else signed in meanwhile
     try {
       const next = await api('/state')
+      if (stale()) return
       setState(next); setError(''); setOffline(false)
       try { localStorage.setItem('state', JSON.stringify(next)) } catch { /* storage full: keep the old copy */ }
     } catch (e) {
+      if (stale()) return
       if (e instanceof ApiError) setError(e.message)
       else setOffline(true)
     }
@@ -72,3 +88,6 @@ export const STATUS = {
   retest: ['Retest', 'amber', 3], rejected: ['Refused', 'grey', 0], safe: ['Safe to pay', 'green', 1],
   released: ['Released', 'green', 1], held: ['Payment held', 'red', 5],
 }
+
+// a newer server may send a status this screen does not know yet
+export const statusOf = (status) => Object.hasOwn(STATUS, status) ? STATUS[status] : [String(status ?? 'Unknown').replaceAll('_', ' '), 'amber', 4]

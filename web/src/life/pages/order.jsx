@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { BAYS, clockText, CUSTOMERS, DEVELOPER, MATERIALS, MIX, need, PROJECT, PUMP, SUPPLIERS, TRUCK_M3 } from '../store'
+import { BAYS, clockText, CUSTOMERS, DEVELOPER, MATERIALS, MIX, need, orderValue, PROJECT, PUMP, SUPPLIERS, TRUCK_M3 } from '../store'
 import Advisor from '../parts/advisor'
 
 const M3 = TRUCK_M3 * BAYS.length
@@ -7,6 +7,9 @@ const rupees = (paise) => `₹${Math.round(paise / 100).toLocaleString('en-IN')}
 const STATUS = { none: ['Not sent', 'grey'], sent: ['Waiting for RMC', 'amber'], accepted: ['Accepted', 'green'], declined: ['Declined', 'red'] }
 const TONE = { Low: 'green', Medium: 'amber', High: 'red' }
 const TERMS = { Low: { advance: 0, days: 30 }, Medium: { advance: 30, days: 15 }, High: { advance: 100, days: 0 } }
+
+// the log also keeps the answers to earlier, withdrawn orders
+const answerTo = (s) => (['accepted', 'declined'].includes(s.order) ? s.log.find((e) => e.stage === 'order' && e.who === 'RMC') : null)
 
 // Fixed rules; each row shows the figure it used. Score 0-1 Low, 2-4 Medium, 5+ High.
 function assess(c) {
@@ -33,8 +36,8 @@ const Badge = ({ tone, children }) => <span className={`badge ${tone}`}>{childre
 
 function Developer({ s, act, go }) {
   const supplier = SUPPLIERS.find((x) => x.id === s.supplier)
-  const answer = s.log.find((e) => e.stage === 'order' && e.who === 'RMC')
-  const sent = s.log.find((e) => e.stage === 'order' && e.who === 'Developer')
+  const answer = answerTo(s)
+  const sent = s.order !== 'none' && s.log.find((e) => e.stage === 'order' && e.who === 'Developer')
   const total = need(M3)
   return (
     <>
@@ -46,7 +49,7 @@ function Developer({ s, act, go }) {
             <tr><th scope="row">Supplier</th><td>{supplier ? supplier.name : 'Not chosen'}</td></tr>
             <tr><th scope="row">Concrete</th><td>M30, {M3} m³ in {BAYS.length} trucks of {TRUCK_M3} m³</td></tr>
             <tr><th scope="row">Slot</th><td>First truck when the pour starts, then one every {s.gap} min</td></tr>
-            {supplier && <tr><th scope="row">Value</th><td>{rupees(supplier.rate * M3 + PUMP * BAYS.length)} ({rupees(supplier.rate)} per m³, plus pumping {rupees(PUMP)} per truck)</td></tr>}
+            {supplier && <tr><th scope="row">Value</th><td>{rupees(orderValue(s))} ({rupees(supplier.rate)} per m³, plus pumping {rupees(PUMP)} per truck)</td></tr>}
           </tbody>
         </table></div>
         <div className="actions">
@@ -92,7 +95,7 @@ function Decision({ s, act, go }) {
   const [advance, setAdvance] = useState(TERMS[risk.level].advance)
   const [days, setDays] = useState(TERMS[risk.level].days)
   const supplier = SUPPLIERS.find((x) => x.id === s.supplier)
-  const answer = s.log.find((e) => e.stage === 'order' && e.who === 'RMC')
+  const answer = answerTo(s)
 
   if (s.order === 'none') return (
     <div className="card">
@@ -102,7 +105,7 @@ function Decision({ s, act, go }) {
     </div>
   )
 
-  const value = supplier.rate * M3 + PUMP * BAYS.length
+  const value = orderValue(s)
   const submit = (e) => {
     e.preventDefault()
     act('answerOrder', { accept: true, terms: `${Number(advance)}% advance, ${Number(days)} days credit` })

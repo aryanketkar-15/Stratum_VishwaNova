@@ -20,18 +20,27 @@ def check_password(password, stored):
     return hmac.compare_digest(hash_password(password, bytes.fromhex(stored.split(":")[0])), stored)
 
 
+DUMMY = hash_password(secrets.token_hex(16))  # checked for unknown users, so timing does not reveal who exists
+
+
 def _sign(body):
     return hmac.new(SECRET.encode(), body.encode(), hashlib.sha256).hexdigest()
 
 
-def make_token(username):
-    body = base64.urlsafe_b64encode(f"{username}|{int(time.time()) + TOKEN_SECONDS}".encode()).decode()
+def password_tag(stored):
+    """Ties a token to the current password: changing the password ends every session."""
+    return _sign(stored)[:16]
+
+
+def make_token(username, stored):
+    body = base64.urlsafe_b64encode(f"{username}|{int(time.time()) + TOKEN_SECONDS}|{password_tag(stored)}".encode()).decode()
     return f"{body}.{_sign(body)}"
 
 
 def read_token(token):
+    """(username, password tag), or None. The caller compares the tag with the stored password."""
     body, _, sig = token.partition(".")
     if not sig or not hmac.compare_digest(sig.encode(), _sign(body).encode()):
         return None
-    username, _, expires = base64.urlsafe_b64decode(body).decode().rpartition("|")
-    return username if int(expires) > time.time() else None
+    username, expires, tag = base64.urlsafe_b64decode(body).decode().rsplit("|", 2)
+    return (username, tag) if int(expires) > time.time() else None

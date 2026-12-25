@@ -1,6 +1,7 @@
 // The 12 drawings of the whole journey. Each entry: done(s), figures(s), draw(s, p, frame)
 // where p runs 0..1 as the step opens and frame drives the small repeating motion.
-import { age, BAYS, LIMIT, MATERIALS, money, need, PLANT_STOCK, remainingM3, shortfall, SUPPLIERS, total, TRUCK_M3, tripMinutes } from '../store'
+import { age, BAYS, LIMIT, MATERIALS, money, need, orderValue, PLANT_STOCK, remainingM3, shortfall, SUPPLIERS, total, TRUCK_M3, tripMinutes } from '../store'
+import { reconcile } from './billing-calc'
 
 const num = (n) => Math.round(n).toLocaleString('en-IN')
 const rs = (paise) => `₹${num(paise / 100)}`
@@ -96,7 +97,7 @@ const supplier = {
 
 const order = {
   done: (s) => s.order === 'accepted' || s.order === 'declined',
-  figures: (s) => [['Grade', 'M30'], ['Volume', `${BAYS.length * TRUCK_M3} m³`], ['Value', picked(s) ? rs(picked(s).rate * BAYS.length * TRUCK_M3) : 'No supplier yet'], ['Status', ORDER[s.order]]],
+  figures: (s) => [['Grade', 'M30'], ['Volume', `${BAYS.length * TRUCK_M3} m³`], ['Value', picked(s) ? rs(orderValue(s)) : 'No supplier yet'], ['Status', ORDER[s.order]]],
   draw: (s, p) => {
     const x = s.order === 'none' ? 160 : 160 + 260 * p
     return (
@@ -358,14 +359,16 @@ const lab = {
   ),
 }
 
-const sum = (s, kind) => s.trucks.filter((t) => money(s, t) === kind).reduce((a, t) => a + total(s, t), 0)
 const billing = {
   done: (s) => s.pour === 'done' && s.trucks.every((t) => money(s, t) !== 'pending'),
-  figures: (s) => [['Payable', rs(sum(s, 'payable'))], ['Held', rs(sum(s, 'held'))], ['Pending lab result', rs(sum(s, 'pending'))]],
+  figures: (s) => {
+    const { by } = reconcile(s)
+    return [['Payable', rs(by.payable)], ['Held', rs(by.held)], ['Pending lab result', rs(by.pending)]]
+  },
   draw: (s, p) => (
     <g>
-      {s.trucks.length === 0 && <T x={320} y={150} muted>Nothing to bill yet</T>}
-      {s.trucks.map((t, i) => {
+      {reconcile(s).billed.length === 0 && <T x={320} y={150} muted>Nothing to bill yet</T>}
+      {reconcile(s).billed.map((t, i) => {
         const kind = money(s, t), y = 30 + i * 40
         return (
           <g key={t.id}>
@@ -376,7 +379,7 @@ const billing = {
         )
       })}
       {[['Payable', 'payable', 'var(--ok)'], ['Held', 'held', 'var(--bad)'], ['Pending', 'pending', 'var(--muted)']].map(([label, kind, fill], i) => (
-        <g key={kind}><T x={110 + i * 210} y={310} muted>{label}</T><T x={110 + i * 210} y={342} fill={fill}>{rs(sum(s, kind))}</T></g>
+        <g key={kind}><T x={110 + i * 210} y={310} muted>{label}</T><T x={110 + i * 210} y={342} fill={fill}>{rs(reconcile(s).by[kind])}</T></g>
       ))}
     </g>
   ),

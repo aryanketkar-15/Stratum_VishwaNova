@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { rupees, STATUS } from './api'
+import { rupees, statusOf } from './api'
 
 // Original isometric drawing of one floor being poured. x runs right-down, y left-down, z up.
 const iso = (x, y, z = 0) => [(x - y) * 0.866, (x + y) * 0.5 - z]
@@ -19,7 +19,7 @@ const FILL = { green: '#a3d9ca', red: '#eea6b4', amber: '#ecd096', blue: '#aec2f
 const CONCRETE = { top: '#eceef2', left: '#c9ced8', right: '#dbdfe7' }
 const TRUCK_AT = [-150, -40, 120, 120, 120, 320] // where the truck is along the road in each phase
 
-export const PHASES = ['Mixed at plant', 'On the road', 'Gate check', 'Pour', 'Cube test', 'Payment']
+const PHASES = ['Mixed at plant', 'On the road', 'Gate check', 'Pour', 'Cube test', 'Payment']
 
 export function Scene({ phase, bays, open }) {
   const [tx, ty] = iso(TRUCK_AT[phase], 196)
@@ -139,7 +139,7 @@ export default function Journey({ bays, loads, totals, open }) {
       <div className="baylist">
         {bays.map((b) => (
           <button key={b.bay} className={b.tone} disabled={!b.load} onClick={() => open(b.load.id)}>
-            <b>{b.bay}</b><span>{b.load ? STATUS[b.load.status][0] : 'Not poured'}</span><small className="code">{b.load ? `${b.load.truck}${b.more ? ` +${b.more} more` : ''}` : ''}</small>
+            <b>{b.bay}</b><span>{b.load ? statusOf(b.load.status)[0] : 'Not poured'}</span><small className="code">{b.load ? `${b.load.truck}${b.more ? ` +${b.more} more` : ''}` : ''}</small>
           </button>
         ))}
       </div>

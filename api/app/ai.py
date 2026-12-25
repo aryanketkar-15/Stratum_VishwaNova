@@ -1,4 +1,5 @@
 """Advice for the Live process screens from a local model through Ollama. It suggests; a person acts."""
+import http.client
 import json
 import os
 import re
@@ -84,7 +85,7 @@ def advise(topic, facts, options):
                                          {"Content-Type": "application/json"})
         with opener.open(request, timeout=TIMEOUT) as response:
             raw = response.read(100_000)
-    except (OSError, ValueError) as e:  # refused, timed out, HTTP error (model not pulled), bad URL
+    except (OSError, ValueError, http.client.HTTPException) as e:  # refused, timed out, model not pulled, bad URL or reply
         raise Unavailable(f"AI is unavailable: Ollama did not answer (model {MODEL}).") from e
     finally:
         slots.release()

@@ -1,8 +1,23 @@
 // Pieces shared by the dashboard pages.
-import { useEffect, useRef, useState } from 'react'
-import { rupees, STATUS } from './api'
+import { Component, useEffect, useRef, useState } from 'react'
+import { rupees, statusOf } from './api'
 
-export const Badge = ({ status }) => <span className={`badge ${STATUS[status][1]}`}>{STATUS[status][0]}</span>
+export const Badge = ({ status }) => <span className={`badge ${statusOf(status)[1]}`}>{statusOf(status)[0]}</span>
+
+// A crash or a failed download shows a message, not a white page. React remembers a failed download, so only a reload recovers.
+export class Guard extends Component {
+  state = { error: null }
+  static getDerivedStateFromError(error) { return { error } }
+  reload = () => {
+    if (navigator.onLine) localStorage.removeItem('state') // the saved server copy may be the cause; it is fetched again
+    location.reload()
+  }
+  render() {
+    return this.state.error
+      ? <div className="card" role="alert"><p>This screen hit an error: {this.state.error.message}</p><button onClick={this.reload}>Reload</button></div>
+      : this.props.children
+  }
+}
 
 // run an action, show its error instead of losing it
 export function useAction(after) {

@@ -193,8 +193,9 @@ export function buildWorld(scene, { accent, ink }) {
   lamp.position.set(GATE_X - 0.6, 2.5, 21.2)
   const bayGeo = new THREE.BoxGeometry(4.2, 0.18, 4)
   const bayMat = new THREE.MeshLambertMaterial({ color: '#8b93a3' })
-  const bays = [[-59.6, 11.7], [-59.6, 16], [-59.6, 20.3], [-55.4, 11.7], [-55.4, 16], [-55.4, 20.3]].map(([x, z]) => {
+  const bays = [['A1', -59.6, 11.7], ['B1', -59.6, 16], ['C1', -59.6, 20.3], ['A2', -55.4, 11.7], ['B2', -55.4, 16], ['C2', -55.4, 20.3]].map(([name, x, z]) => {
     const m = new THREE.Mesh(bayGeo, bayMat)
+    m.name = name
     m.position.set(x, 8.95, z)
     m.visible = false
     scene.add(m)

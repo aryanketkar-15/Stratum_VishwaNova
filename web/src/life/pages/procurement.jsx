@@ -1,10 +1,9 @@
 // Buy and receive: quotations, rule-based pick with AI advice, one-step negotiation, weighbridge receipt and GRN.
 import { useState } from 'react'
-import { clockText, shortfall, VENDORS } from '../store'
+import { clockText, MOISTURE_LIMIT, room, shortfall, VENDORS } from '../store'
 import Advisor from '../parts/advisor'
 
 const NAMES = Object.keys(VENDORS)
-const MOISTURE_LIMIT = { cement: 1, sand: 6, aggregate: 2 } // %, admixture is a liquid: not measured
 const WEIGH_TOLERANCE = 0.005
 
 const inr = (paise) => `₹${(paise / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -59,6 +58,8 @@ export default function Screen({ s, act, go }) {
   const toBuy = Math.max(0, short[material] - open)
   const typed = qty[material] ?? (toBuy ? String(Math.ceil((toBuy * 1.15) / 100) * 100) : '')
   const kg = Number(typed)
+  const most = Math.max(0, room(s, material))
+  const arriving = s.purchases.find((p) => p.id === receiving && !p.received)
   const history = s.purchases.filter((p) => p.material === material)
 
   const reset = () => { setOffer(''); setDeal(null) }
@@ -169,9 +170,9 @@ export default function Screen({ s, act, go }) {
         </p>
         <div className="grid">
           <label>Quantity (kg)
-            <input type="number" min="1" step="1" value={typed} onChange={(e) => setQty({ ...qty, [material]: e.target.value })} />
+            <input type="number" min="1" max={most} step="1" value={typed} onChange={(e) => setQty({ ...qty, [material]: e.target.value })} />
           </label>
-          <label><button type="button" className="primary" disabled={!(kg > 0)} onClick={buy}>{kg > 0 ? `Order for ${inr(kg * price)} at ${inr(price)}/kg` : 'Enter a quantity'}</button></label>
+          <label><button type="button" className="primary" disabled={!(kg > 0 && kg <= most)} onClick={buy}>{kg > most ? `Store has room for ${kgs(most)}` : kg > 0 ? `Order for ${inr(kg * price)} at ${inr(price)}/kg` : 'Enter a quantity'}</button></label>
         </div>
         <small>{open ? `${kgs(open)} of ${material} already on order. ` : ''}{toBuy ? `Suggested quantity is the shortfall plus 15%.` : ''}</small>
       </section>
@@ -205,8 +206,8 @@ export default function Screen({ s, act, go }) {
         {s.purchases.some((p) => !p.received && s.now < p.due) && !s.running && <button onClick={() => act('set', { values: { running: true } })}>Run clock until delivery</button>}
       </section>
 
-      {s.purchases.some((p) => p.id === receiving && !p.received) && (
-        <Receive key={receiving} p={s.purchases.find((p) => p.id === receiving)} cancel={() => setReceiving(null)}
+      {arriving && (
+        <Receive key={receiving} p={arriving} most={Math.round((room(s, arriving.material) + arriving.kg) * 10) / 10} cancel={() => setReceiving(null)}
           save={(data) => { act('receive', { id: receiving, ...data }); setViewing(receiving); setReceiving(null) }} />
       )}
       {s.purchases.some((p) => p.id === viewing && p.received) && <Receipt p={s.purchases.find((p) => p.id === viewing)} close={() => setViewing(null)} />}
@@ -214,7 +215,7 @@ export default function Screen({ s, act, go }) {
   )
 }
 
-function Receive({ p, save, cancel }) {
+function Receive({ p, most, save, cancel }) {
   const [measured, setMeasured] = useState('')
   const [moisture, setMoisture] = useState('')
   const limit = MOISTURE_LIMIT[p.material]
@@ -228,7 +229,7 @@ function Receive({ p, save, cancel }) {
       <h3>Weighbridge and quality check: {p.id}, {p.material} from {p.vendor}</h3>
       <div className="grid">
         <label>Measured weight (kg)
-          <input type="number" min="0.1" step="0.1" required autoFocus value={measured} onChange={(e) => setMeasured(e.target.value)} placeholder={String(p.kg)} />
+          <input type="number" min="0.1" max={most} step="0.1" required autoFocus value={measured} onChange={(e) => setMeasured(e.target.value)} placeholder={String(p.kg)} />
         </label>
         {limit && (
           <label>Moisture (%), limit {limit}%

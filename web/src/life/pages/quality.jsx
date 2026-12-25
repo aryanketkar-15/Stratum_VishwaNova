@@ -65,7 +65,7 @@ function truckFacts(s, { t, end, mpa }, temp) {
   }
 }
 
-export default function Quality({ s, act, party, go }) {
+export default function Quality({ s, act, party, decider, go }) {
   const [temp, setTemp] = useState(32)
   const [pick, setPick] = useState('All')
   const limit = limitFor(temp)
@@ -122,11 +122,11 @@ export default function Quality({ s, act, party, go }) {
                   {t.status === 'pumping' && <button onClick={() => go('pumping')}>Open pump</button>}
                   {t.status === 'done' && level !== 'Low' && (t.decision === 'hold'
                     ? <span className="badge red">Payment held</span>
-                    : <button className="danger" onClick={() => act('decide', { id: t.id, decision: 'hold', note: `quality risk ${level.toLowerCase()}` })}>Hold payment</button>)}
+                    : decider && <button className="danger" onClick={() => act('decide', { id: t.id, decision: 'hold', note: `quality risk ${level.toLowerCase()}` })}>Hold payment</button>)}
                 </div>
                 <Advisor topic="quality" question={`action for truck ${t.id}`} options={t.status === 'done' ? DONE_OPTIONS : OPEN_OPTIONS}
                   facts={truckFacts(s, { t, end, mpa }, temp)}
-                  apply={(choice) => choice === DONE_OPTIONS[2] && t.status === 'done' && t.decision !== 'hold' &&
+                  apply={(choice) => decider && choice === DONE_OPTIONS[2] && t.status === 'done' && t.decision !== 'hold' &&
                     { label: 'Hold payment', run: () => act('decide', { id: t.id, decision: 'hold', note: 'quality check, after AI advice' }) }} />
               </article>
             ))}

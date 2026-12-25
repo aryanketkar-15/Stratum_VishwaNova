@@ -1,10 +1,12 @@
 // One simulated M30 slab pour, shared by every "Live process" page and by every open tab.
 // Front end only: all names, prices and results are made up.
 
-export const RATE = 520000 // paise per m³
+const RATE = 520000 // paise per m³
 export const PUMP = 90000 // paise per truck
 export const LIMIT = 120 // minutes from mixing to the end of pouring
 export const TRUCK_M3 = 6
+export const GAP_MAX = 40 // minutes between trucks
+export const WATER_MAX = 200 // litres that can be added to one truck on site, in total
 export const BAYS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2']
 export const PROJECT = 'Tower A, 5th floor'
 export const DEVELOPER = 'Nirman Homes' // the logged-in developer
@@ -30,6 +32,8 @@ export const PLANT_STOCK = { cement: 9000, water: 20000, sand: 31000, aggregate:
 
 // kg each silo, bin and tank holds, used by every drawing
 export const CAPACITY = { cement: 16000, water: 25000, sand: 45000, aggregate: 50000, admixture: 200 }
+
+export const MOISTURE_LIMIT = { cement: 1, sand: 6, aggregate: 2 } // %, admixture is a liquid: not measured
 
 // quotes per material: price is paise per kg, last is what we paid last time
 export const VENDORS = {
@@ -73,7 +77,7 @@ const PLANT_ONLY = ['Plant', 'Purchase', 'Store'] // log authors the developer n
 export const logFor = (party, log) => (party === 'rmc' ? log : log.filter((e) => !PLANT_ONLY.includes(e.who)))
 
 export const fresh = () => ({
-  v: 1, now: 0, running: false, auto: false, speed: 2,
+  v: 1, run: 0, now: 0, running: false, auto: false, speed: 2,
   supplier: null, order: 'none', // none → sent → accepted | declined
   stock: { ...PLANT_STOCK }, purchases: [], // {id, material, vendor, kg, price, at, due, received, measured, moisture}
   pour: 'idle', // idle → on → done
@@ -93,10 +97,15 @@ export const shortfall = (s) => {
   const n = need(remainingM3(s))
   return Object.fromEntries(MATERIALS.map((m) => [m, Math.max(0, n[m] - s.stock[m])]))
 }
+// kg that can still be ordered: what the silo holds, less stock and open orders
+export const room = (s, m) => Math.round((CAPACITY[m] - s.stock[m] - s.purchases.reduce((a, p) => a + (p.material === m && !p.received ? p.kg : 0), 0)) * 10) / 10
 // estimate only: about 1.5 MPa lost per 10 L of extra water per m³, and more once past 90 minutes
-export const strength = (s, t) => Math.round((38 - (t.water / TRUCK_M3) * 0.15 * 10 - Math.max(0, age(s, t) - 90) * 0.08 + t.scatter) * 10) / 10
+export const strength = (s, t) => Math.max(0, Math.round((38 - (t.water / TRUCK_M3) * 0.15 * 10 - Math.max(0, age(s, t) - 90) * 0.08 + t.scatter) * 10) / 10)
+const rateOf = (s) => SUPPLIERS.find((x) => x.id === s.supplier)?.rate ?? RATE
+// what a volume is worth before waiting charges: concrete plus pumping
+export const orderValue = (s, m3 = TRUCK_M3 * BAYS.length) => rateOf(s) * m3 + (PUMP * m3) / TRUCK_M3
 export const amount = (s, t) => ({
-  concrete: (SUPPLIERS.find((x) => x.id === s.supplier)?.rate ?? RATE) * TRUCK_M3,
+  concrete: rateOf(s) * TRUCK_M3,
   pump: PUMP,
   waiting: Math.max(0, age(s, t) - LIMIT) * 1000,
 })
@@ -151,7 +160,6 @@ function advance(s) {
       if (fresh.otpOk && s.siteReady && !busy) {
         s = note(patch(s, t.id, { status: 'pumping', pumpAt: s.now, progress: 0 }), 'Site', 'pumping', `Pump ${t.pump} started truck ${t.id} into bay ${t.bay}`)
       }
-      if (age(s, t) === LIMIT + 1) s = note(s, 'System', 'quality', `Truck ${t.id} is past the ${LIMIT} minute limit`, 'red')
     } else if (t.status === 'pumping') {
       // the self-driven story: someone thins truck 4 at the pump, which the lab later catches
       if (s.auto && t.id === 4 && !t.water) s = reduce(s, { type: 'addWater', id: 4, litres: 60 })
@@ -159,6 +167,7 @@ function advance(s) {
       s = patch(s, t.id, { progress })
       if (progress >= 1) s = note(patch(s, t.id, { status: 'done', pouredAt: s.now }), 'Site', 'pumping', `Bay ${t.bay} filled, ${TRUCK_M3} m³ from truck ${t.id}`, 'green')
     }
+    if (t.status !== 'done' && s.now - t.batchedAt === LIMIT + 1) s = note(s, 'System', 'quality', `Truck ${t.id} is past the ${LIMIT} minute limit`, 'red')
   }
   if (s.pour === 'on' && s.trucks.length < BAYS.length && s.now >= s.nextAt) {
     // hold the next batch while the site is closed or a queue is forming at the gate
@@ -179,11 +188,11 @@ function autopilot(s) {
   if (!s.supplier) return reduce(s, { type: 'pickSupplier', id: 'sahyadri' })
   if (s.order === 'none') return reduce(s, { type: 'sendOrder' })
   if (s.order === 'sent') return reduce(s, { type: 'answerOrder', accept: true })
-  if (s.pour === 'idle') {
+  if (s.pour !== 'done') { // also during the pour: it may have been started short
     const short = shortfall(s)
     const missing = MATERIALS.find((m) => short[m] > 0 && !s.purchases.some((p) => p.material === m && !p.received))
     if (missing) return reduce(s, { type: 'buy', material: missing, vendor: VENDORS[missing][0].id, kg: Math.ceil((short[missing] * 1.15) / 100) * 100 })
-    if (MATERIALS.every((m) => !short[m])) return reduce(s, { type: 'startPour' })
+    if (s.pour === 'idle' && MATERIALS.every((m) => !short[m])) return reduce(s, { type: 'startPour' })
   }
   if (s.pour === 'done') {
     if (s.trucks.some((t) => t.cube7 == null)) return reduce(s, { type: 'labTest', days: 7 })
@@ -192,11 +201,16 @@ function autopilot(s) {
   return s
 }
 
+// nothing left for the clock to change
+export const over = (s) => s.order === 'declined' || (s.pour === 'done' && s.trucks.every((t) => t.cube28 != null) && s.purchases.every((p) => p.received))
+
 export function reduce(s, a) {
   switch (a.type) {
-    case 'reset': return fresh()
+    case 'reset': return { ...fresh(), run: (s.run ?? 0) + 1 } // a new run also clears what the screens had open
     case 'set': return { ...s, ...a.values } // running, auto, speed, gap
-    case 'tick': return advance(s.auto ? autopilot(s) : s)
+    case 'tick':
+      if (over(s)) return s.running ? { ...s, running: false, auto: false } : s
+      return advance(s.auto ? autopilot(s) : s)
     case 'pickSupplier': {
       const sup = SUPPLIERS.find((x) => x.id === a.id)
       return sup && s.order === 'none' ? note({ ...s, supplier: a.id }, 'Developer', 'supplier', `Picked ${sup.name}`) : s
@@ -208,7 +222,7 @@ export function reduce(s, a) {
     case 'withdrawOrder': return s.order === 'declined' ? { ...s, order: 'none', supplier: null } : s
     case 'buy': {
       const v = VENDORS[a.material]?.find((x) => x.id === a.vendor)
-      if (!v || !(a.kg > 0)) return s
+      if (!v || !(a.kg > 0 && a.kg <= room(s, a.material))) return s
       const id = `PR-${101 + s.purchases.length}`
       return note({ ...s, purchases: [...s.purchases, { id, material: a.material, vendor: v.name, kg: a.kg, price: a.price ?? v.price, at: s.now, due: s.now + v.days * 10, received: false }] },
         'Purchase', 'procurement', `${id}: ${a.kg} kg ${a.material} from ${v.name}`)
@@ -217,11 +231,13 @@ export function reduce(s, a) {
       const p = s.purchases.find((x) => x.id === a.id && !x.received)
       if (!p) return s
       const measured = a.measured ?? p.kg
+      if (a.measured > room(s, p.material) + p.kg + 0.05) return s // more than the silo holds
+      const wet = a.moisture > MOISTURE_LIMIT[p.material]
       return note({
         ...s,
         stock: { ...s.stock, [p.material]: s.stock[p.material] + measured },
         purchases: s.purchases.map((x) => (x.id === p.id ? { ...x, received: true, measured, moisture: a.moisture ?? null, receivedAt: s.now } : x)),
-      }, 'Store', 'procurement', `Receipt for ${p.id}: ${measured} kg ${p.material}${measured < p.kg ? `, ${p.kg - measured} kg short` : ''}`, measured < p.kg ? 'amber' : 'green')
+      }, 'Store', 'procurement', `Receipt for ${p.id}: ${measured} kg ${p.material}${measured < p.kg ? `, ${p.kg - measured} kg short` : ''}${wet ? `, moisture ${a.moisture}% above the ${MOISTURE_LIMIT[p.material]}% limit` : ''}`, measured < p.kg || wet ? 'amber' : 'green')
     }
     case 'startPour':
       if (s.order !== 'accepted' || s.pour !== 'idle') return s
@@ -236,7 +252,7 @@ export function reduce(s, a) {
     }
     case 'addWater': {
       const t = s.trucks.find((x) => x.id === a.id && ['gate', 'pumping'].includes(x.status))
-      if (!t || !(a.litres > 0)) return s
+      if (!t || !(a.litres > 0 && t.water + a.litres <= WATER_MAX)) return s
       return note(patch(s, t.id, { water: t.water + a.litres }), 'Site', 'pumping', `${a.litres} L water added to truck ${t.id} at pump ${t.pump}`, 'amber')
     }
     case 'labTest': {
@@ -257,7 +273,7 @@ export function reduce(s, a) {
   }
 }
 
-// run the simulation by itself until the given stage has something to show
+// run the simulation by itself until the given stage has something to show; a finished pour has passed every truck stage
 const REACHED = {
   supplier: () => true,
   order: (s) => !!s.supplier,
@@ -266,55 +282,98 @@ const REACHED = {
   dispatch: (s) => s.order === 'accepted' && MATERIALS.every((m) => !shortfall(s)[m]),
   batching: (s) => s.trucks.length > 0,
   quality: (s) => s.trucks.length > 1,
-  transit: (s) => s.trucks.some((t) => t.status === 'transit' && t.progress > 0.3),
-  arrival: (s) => s.trucks.some((t) => t.status === 'gate'),
-  pumping: (s) => s.trucks.some((t) => t.status === 'pumping' && t.progress > 0.4),
+  transit: (s) => s.pour === 'done' || s.trucks.some((t) => t.status === 'transit' && t.progress > 0.3),
+  arrival: (s) => s.pour === 'done' || s.trucks.some((t) => t.status === 'gate'),
+  pumping: (s) => s.pour === 'done' || s.trucks.some((t) => t.status === 'pumping' && t.progress > 0.4),
   lab: (s) => s.pour === 'done' && s.trucks.every((t) => t.cube28 != null),
   billing: (s) => s.pour === 'done' && s.trucks.every((t) => t.cube28 != null),
 }
 
-export function runTo(s, stage) {
-  if (s.order === 'declined') return s
+export function runTo(from, stage) {
+  let s = from
+  if (s.order === 'declined' || REACHED[stage](s)) return s
   const keep = { running: s.running, auto: s.auto }
   // the arrival and pumping stages must stop before autopilot verifies the truck away
   for (let i = 0; i < 3000 && !REACHED[stage](s); i++) s = advance(autopilot({ ...s, auto: true }))
-  return { ...s, ...keep }
+  return REACHED[stage](s) ? { ...s, ...keep } : from // never burn hours on a stage that cannot be reached
 }
 
+// why Fill in changed nothing, or '' when it had nothing to do
+export const blocked = (s, stage) => (REACHED[stage](s) ? ''
+  : s.order === 'declined' ? 'the order was declined.'
+    : !s.siteReady ? 'the site is not ready. Mark it ready first.' : 'this stage cannot be reached from here.')
+
 // ---- browser store: one state, saved and shared between tabs ----
-let state = load()
+let raw = null // the saved text this tab last read or wrote
+let stuck = '' // why the last Fill in could not proceed
+let state = fresh()
 const listeners = new Set()
 
-function load() {
+const like = (v, model) => model === null || (Array.isArray(model) ? Array.isArray(v)
+  : typeof model === 'object' ? !!v && Object.keys(model).every((k) => like(v[k], model[k])) : typeof v === typeof model)
+
+// damaged saved text gives a fresh pour instead of a broken screen
+export function parseLife(text) {
   try {
-    const saved = JSON.parse(globalThis.localStorage?.getItem('life'))
-    return saved?.v === 1 ? saved : fresh()
+    const saved = JSON.parse(text)
+    const s = { ...fresh(), ...saved }
+    const ok = saved?.v === 1 && like(s, fresh())
+      && ['none', 'sent', 'accepted', 'declined'].includes(s.order) && ['idle', 'on', 'done'].includes(s.pour) && ['light', 'normal', 'jam'].includes(s.traffic)
+      && (s.supplier === null ? s.order === 'none' : SUPPLIERS.some((x) => x.id === s.supplier))
+      && s.trucks.every((t, i) => t?.id === i + 1 && t.bay === BAYS[i] && ['batching', 'transit', 'gate', 'pumping', 'done'].includes(t.status) && like(t.target, MIX) && like(t.actual, MIX) && [t.batchedAt, t.progress, t.water, t.scatter].every(Number.isFinite))
+      && s.purchases.every((p) => VENDORS[p?.material] && Number.isFinite(p.kg) && Number.isFinite(p.price) && typeof p.id === 'string')
+      && s.log.every((e) => typeof e?.text === 'string' && Number.isFinite(e.at))
+    return ok ? s : fresh()
   } catch { return fresh() }
 }
 
-function publish(next) {
-  if (next === state) return
-  state = next
-  try { localStorage.setItem('life', JSON.stringify(state)) } catch { /* storage full: keep running */ }
+// another tab may have written since this one last looked, before its storage event got here
+function sync() {
+  let now = raw
+  try { now = globalThis.localStorage?.getItem('life') ?? null } catch { /* storage blocked: this tab only */ }
+  if (now === raw) return
+  raw = now
+  state = parseLife(raw)
+}
+sync()
+
+function publish(next, why = '') {
+  if (next === state && why === stuck) return
+  stuck = why
+  if (next !== state) {
+    state = next
+    const text = JSON.stringify(state)
+    try { localStorage.setItem('life', text); raw = text } catch { /* storage full: keep running */ }
+  }
   listeners.forEach((f) => f())
 }
 
 export const getLife = () => state
 export const subscribe = (f) => { listeners.add(f); return () => listeners.delete(f) }
-export const act = (type, data) => publish(reduce(state, { type, ...data }))
-export const skipTo = (stage) => publish(runTo(state, stage))
+export const act = (type, data) => { sync(); publish(reduce(state, { type, ...data })) }
+export const getStuck = () => stuck
+export const clearStuck = () => publish(state)
+export const skipTo = (stage) => {
+  sync()
+  const next = runTo(state, stage)
+  const why = next === state && blocked(state, stage)
+  publish(next, why ? `Cannot fill in up to ${STAGES.find(([id]) => id === stage)[1]}: ${why}` : '')
+}
 
 if (globalThis.window) {
   window.addEventListener('storage', (e) => {
     if (e.key !== 'life') return
-    state = load(); listeners.forEach((f) => f())
+    sync(); listeners.forEach((f) => f())
   })
   // one tab drives the clock, so two open windows do not run it twice as fast
   const drive = () => {
-    let last = 0
+    let last = Date.now(), due = 0
     setInterval(() => {
-      if (!state.running || Date.now() - last < 1000 / state.speed) return
-      last = Date.now(); act('tick')
+      const now = Date.now()
+      // carry the remainder so 6 min/s really is 6; at most one second is caught up after a sleep
+      due = state.running ? Math.min(state.speed, due + ((now - last) * state.speed) / 1000) : 0
+      last = now
+      for (; due >= 1 && state.running; due--) act('tick')
     }, 100)
     return new Promise(() => {})
   }

@@ -10,6 +10,7 @@ from . import auth, db, logic
 
 PLANT, OTHER_PLANT = "Sahyadri RMC", "Mula Concrete"
 USERS = {"builder": None, "qa": None, "site": None, "lab": None, "accounts": None, "plant": PLANT}
+PASSWORD = "demo1234"  # public: accepted in demo mode only
 TARGET = {"cement": 2160, "sand": 4380, "aggregate": 6720, "water": 960, "admixture": 21.6}
 
 
@@ -31,9 +32,16 @@ PO = {
 
 
 def seed_users(conn):
-    password = os.getenv("SEED_PASSWORD") or ("demo1234" if auth.DEMO_MODE else "")
-    if conn.execute("SELECT 1 FROM users LIMIT 1").fetchone():
+    password = os.getenv("SEED_PASSWORD") or (PASSWORD if auth.DEMO_MODE else "")
+    users = conn.execute("SELECT username, password FROM users ORDER BY username").fetchall()
+    public = [u["username"] for u in users if not auth.DEMO_MODE and auth.check_password(PASSWORD, u["password"])]
+    if public:
+        raise RuntimeError(f"These users still have the public demo password: {', '.join(public)}. Change each one from "
+                           "the api folder with: python -m app.manage <user> <role> [plant]")
+    if users:
         return
+    if password == PASSWORD and not auth.DEMO_MODE:
+        raise RuntimeError("SEED_PASSWORD is the public demo password. Choose another one.")
     if len(password) < 8:
         raise RuntimeError("Set SEED_PASSWORD (8+ characters) to create the first users.")
     for name, plant in USERS.items():
@@ -61,8 +69,8 @@ def reset(conn):
         }, "plant", "machine", ago(batched_min_ago))
 
     def deliver(load_id, base, wait, bay, pump=1, water=0, slump=130):
-        db.append(conn, load_id, "plant_exit", {}, "plant", "machine", ago(base - 5))
-        db.append(conn, load_id, "site_arrival", {}, "plant", "machine", ago(base - 30))
+        db.append(conn, load_id, "plant_exit", {}, "plant", "machine", ago(base - 5), at=ago(base - 5))
+        db.append(conn, load_id, "site_arrival", {}, "plant", "machine", ago(base - 30), at=ago(base - 30))
         db.append(conn, load_id, "site_check", {"slump_mm": slump, "water_l": water, "bay": bay, "pump_hours": pump,
                                                   "photo": None, "override_reason": None}, "site", at=ago(base - 30 - wait))
 
@@ -89,7 +97,7 @@ def reset(conn):
         cubes(f"L-10{num}", 7, round(avg * 0.72, 1))
         cubes(f"L-10{num}", 28, avg)
     load("L-104", "PO-1", PO, "MH12-AB-4104", 125, today)
-    db.append(conn, "L-104", "plant_exit", {}, "plant", "machine", ago(120))
-    db.append(conn, "L-104", "site_arrival", {}, "plant", "machine", ago(105))
+    db.append(conn, "L-104", "plant_exit", {}, "plant", "machine", ago(120), at=ago(120))
+    db.append(conn, "L-104", "site_arrival", {}, "plant", "machine", ago(105), at=ago(105))
     db.sweep(conn)  # record history's alerts without sending them
     conn.execute("DELETE FROM messages WHERE load_id='L-104'")  # the next sweep sends truck 4's live alert

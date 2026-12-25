@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { BAYS, LIMIT, TRUCK_M3, age, skipTo, strength } from '../store'
+import { BAYS, LIMIT, TRUCK_M3, WATER_MAX, age, skipTo, strength } from '../store'
 import { createScene } from '../parts/pumping-scene'
 import './pumping.css'
 
@@ -31,7 +31,8 @@ function Water({ s, act, pumping }) {
   if (!t) return <div className="card"><h3>Add water at pump</h3><p className="muted">No truck is being pumped right now.</p></div>
 
   const n = Number(litres)
-  const valid = Number.isInteger(n) && n >= 1 && n <= 200
+  const left = WATER_MAX - t.water
+  const valid = Number.isInteger(n) && n >= 1 && n <= left
   const confirming = asked && asked.id === t.id && asked.litres === n
   const after = valid ? estimate(s, t, n) : null
   return (
@@ -43,7 +44,7 @@ function Water({ s, act, pumping }) {
         </select>
       </label>
       <label>Water to add (L)
-        <input type="number" min="1" max="200" step="1" inputMode="numeric" value={litres} onChange={(e) => { setLitres(e.target.value); setAsked(null) }} />
+        <input type="number" min="1" max={left} step="1" inputMode="numeric" value={litres} onChange={(e) => { setLitres(e.target.value); setAsked(null) }} />
       </label>
       {valid ? (
         <p aria-live="polite">
@@ -51,7 +52,7 @@ function Water({ s, act, pumping }) {
           <span className={`badge ${after >= 30 ? 'green' : 'red'}`}>{after >= 30 ? 'Above target' : 'Below target'}</span>
           <br /><small>Water/cement ratio {ratio(t, 0)} to {ratio(t, n)}. Estimate only; cube tests decide.</small>
         </p>
-      ) : <p className="error">Enter whole litres from 1 to 200.</p>}
+      ) : <p className="error">{left < 1 ? `Truck ${t.id} already has the ${WATER_MAX} L maximum.` : `Enter whole litres from 1 to ${left}. The maximum for one truck is ${WATER_MAX} L in total.`}</p>}
       {confirming ? (
         <div className="actions" role="group" aria-label="Confirm water addition">
           <button type="button" className="danger" autoFocus onClick={() => { act('addWater', { id: t.id, litres: n }); setAsked(null) }}>Confirm: add {n} L to truck {t.id}</button>
