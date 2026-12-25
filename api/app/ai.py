@@ -1,19 +1,24 @@
-"""Advice for the Live process screens from a local model through Ollama. It suggests; a person acts."""
+"""Advice for the Live process screens from Gemini (when GEMINI_API_KEY is set) or a local model through Ollama.
+It suggests; a person acts."""
 import http.client
 import json
 import os
 import re
 import threading
+import urllib.error
 import urllib.request
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
 OLLAMA_URL = os.getenv("OLLAMA_URL") or "http://127.0.0.1:11434"
-MODEL = os.getenv("OLLAMA_MODEL") or "qwen3.5:9b"
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
+GEMINI_KEY = (os.getenv("GEMINI_API_KEY") or "").strip()
+MODEL = os.getenv("GEMINI_MODEL") or "gemini-helium" if GEMINI_KEY else os.getenv("OLLAMA_MODEL") or "qwen3.5:9b"
 TIMEOUT = 60  # seconds
 slots = threading.BoundedSemaphore(2)  # slow calls must not use up the server's worker threads
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # a system proxy cannot reach a local model
+web = urllib.request.build_opener()
 
 BASE = (
     "You advise on one decision about a ready-mix concrete pour in India. The user message is JSON data from the "
@@ -68,29 +73,60 @@ def quotes_only_known_figures(text, facts):
     return all(n in figures(facts) for n in figures(text) if n >= 1000)
 
 
+def ask_ollama(system, user, schema):
+    body = {
+        "model": MODEL, "stream": False, "think": False, "keep_alive": "30m", "format": schema,
+        "options": {"temperature": 0.1, "num_predict": 600},
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+    }
+    request = urllib.request.Request(OLLAMA_URL.rstrip("/") + "/api/chat", json.dumps(body).encode(),
+                                     {"Content-Type": "application/json"})
+    with opener.open(request, timeout=TIMEOUT) as response:
+        raw = response.read(100_000)
+    return lambda: json.loads(raw)["message"]["content"]
+
+
+def ask_gemini(system, user, schema):
+    body = {
+        "model": MODEL, "store": False, "system_instruction": system, "input": user,
+        "generation_config": {"thinking_level": "low"},
+        "response_format": {"type": "text", "mime_type": "application/json", "schema": schema},
+    }
+    request = urllib.request.Request(GEMINI_URL, json.dumps(body).encode(), {
+        "Content-Type": "application/json", "x-goog-api-key": GEMINI_KEY, "Api-Revision": "2026-05-20"})
+    with web.open(request, timeout=TIMEOUT) as response:
+        raw = response.read(1_000_000)  # the reply also carries the model's encrypted reasoning
+    return lambda: "".join(part["text"] for step in json.loads(raw)["steps"] if step["type"] == "model_output"
+                           for part in step["content"] if part["type"] == "text")
+
+
+def why(e):
+    """What the person can do about it. Never quotes the provider's reply, which can repeat the request."""
+    if not GEMINI_KEY:
+        return f"Ollama did not answer (model {MODEL})."
+    code = e.code if isinstance(e, urllib.error.HTTPError) else None
+    if code == 429:
+        return "the Gemini limit is reached. Try again later."
+    if code in (400, 401, 403, 404):
+        return f"Gemini refused the request ({code}). Check GEMINI_API_KEY and GEMINI_MODEL."
+    return f"Gemini did not answer (model {MODEL})."
+
+
 def advise(topic, facts, options):
     """facts is the already size-checked JSON text. Never returns a made-up fallback."""
     schema = Advice.model_json_schema()
     schema["properties"]["choice"] = {"type": "string", "enum": options}
-    body = {
-        "model": MODEL, "stream": False, "think": False, "keep_alive": "30m", "format": schema,
-        "options": {"temperature": 0.1, "num_predict": 600},
-        "messages": [{"role": "system", "content": BASE + PROMPTS[topic]},
-                     {"role": "user", "content": json.dumps({"options": options, "data": json.loads(facts)})}],
-    }
+    user = json.dumps({"options": options, "data": json.loads(facts)})
     if not slots.acquire(blocking=False):
         raise Unavailable("AI is busy with other questions. Try again in a moment.")
     try:
-        request = urllib.request.Request(OLLAMA_URL.rstrip("/") + "/api/chat", json.dumps(body).encode(),
-                                         {"Content-Type": "application/json"})
-        with opener.open(request, timeout=TIMEOUT) as response:
-            raw = response.read(100_000)
+        content = (ask_gemini if GEMINI_KEY else ask_ollama)(BASE + PROMPTS[topic], user, schema)
     except (OSError, ValueError, http.client.HTTPException) as e:  # refused, timed out, model not pulled, bad URL or reply
-        raise Unavailable(f"AI is unavailable: Ollama did not answer (model {MODEL}).") from e
+        raise Unavailable(f"AI is unavailable: {why(e)}") from e
     finally:
         slots.release()
     try:
-        advice = Advice.model_validate_json(json.loads(raw)["message"]["content"])
+        advice = Advice.model_validate_json(content())
     except (ValueError, KeyError, TypeError) as e:
         raise Unavailable("AI gave an invalid answer. Ask again.") from e
     advice.evidence = [x for x in advice.evidence if quotes_only_known_figures(x, facts)]

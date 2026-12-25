@@ -1,4 +1,4 @@
-// "Ask AI" box: sends a screen's figures to the local model. It never acts; Apply is pressed by a person.
+// "Ask AI" box: sends a screen's figures to the model the server uses (Gemini or Ollama). It never acts; Apply is pressed by a person.
 import { useState } from 'react'
 import { api, ApiError } from '../../api'
 import './advisor.css'

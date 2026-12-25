@@ -11,6 +11,7 @@ os.environ["DATABASE_URL"] = ADMIN + "_test"  # never the working database
 os.environ["DEMO_MODE"] = "1"
 os.environ.pop("TELEGRAM_BOT_TOKEN", None)
 os.environ.pop("SEED_PASSWORD", None)
+os.environ.pop("GEMINI_API_KEY", None)  # tests never call or bill a real account
 
 
 @pytest.fixture(scope="session")

@@ -1,6 +1,7 @@
-"""/api/advise with the Ollama call stubbed: who may ask, and no invented answers."""
+"""/api/advise with the model calls stubbed: who may ask, and no invented answers."""
 import io
 import json
+import urllib.error
 
 import pytest
 
@@ -63,3 +64,35 @@ def test_a_figure_that_was_not_sent_is_rejected():
     facts = '{"cost": 193620, "pass": 97}'
     assert ai.quotes_only_known_figures("Costs Rs 1,93,620 and passes 97%", facts)
     assert not ai.quotes_only_known_figures("Costs Rs 1,936,200", facts)
+
+
+def test_gemini(client, monkeypatch):
+    sent, outcome = [], {}
+
+    def fake(request, timeout):
+        sent.append(request)
+        if "error" in outcome:
+            raise urllib.error.HTTPError(request.full_url, outcome["error"], "secret-key was refused", {}, io.BytesIO(b"secret-key"))
+        return io.BytesIO(json.dumps(outcome["reply"]).encode())
+
+    monkeypatch.setattr(ai, "GEMINI_KEY", "secret-key")
+    monkeypatch.setattr(ai, "MODEL", "gemini-test")
+    monkeypatch.setattr(ai.web, "open", fake)
+    monkeypatch.setattr(ai.opener, "open", lambda *a, **k: pytest.fail("Ollama was called"))
+    builder = login(client, "builder")
+    text = json.dumps(GOOD)
+    outcome["reply"] = {"steps": [{"type": "thought", "signature": "x"}, {"type": "model_output", "content": [
+        {"type": "text", "text": text[:20]}, {"type": "text", "text": text[20:]}]}]}
+    r = ask(client, builder)
+    assert r.status_code == 200 and r.json() == GOOD | {"model": "gemini-test"}
+    body = json.loads(sent[0].data)
+    assert sent[0].get_header("X-goog-api-key") == "secret-key" and "secret-key" not in sent[0].full_url
+    assert body["store"] is False and body["response_format"]["schema"]["properties"]["choice"]["enum"] == ["A", "B"]
+
+    for bad in ({}, {"steps": []}, {"steps": [{"type": "model_output"}]}, {"steps": None}, []):
+        outcome["reply"] = bad
+        assert ask(client, builder).status_code == 503, bad
+    for code, hint in ((400, "GEMINI_API_KEY"), (403, "GEMINI_API_KEY"), (429, "limit"), (500, "did not answer")):
+        outcome["error"] = code
+        r = ask(client, builder)
+        assert r.status_code == 503 and hint in r.json()["detail"] and "secret-key" not in r.text

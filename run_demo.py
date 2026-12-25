@@ -14,6 +14,7 @@ python = ROOT / "api" / ".venv" / ("Scripts/python.exe" if os.name == "nt" else 
 subprocess.run(["docker", "compose", "up", "-d", "--wait"], cwd=ROOT, check=True)
 if not (ROOT / "web" / "dist" / "index.html").exists():
     subprocess.run("npm ci && npm run build", cwd=ROOT / "web", shell=True, check=True)
+env_file = ["--env-file", str(ROOT / ".env")] if (ROOT / ".env").exists() else []  # for example GEMINI_API_KEY
 host = "0.0.0.0" if "--lan" in sys.argv else "127.0.0.1"
-sys.exit(subprocess.run([str(python), "-m", "uvicorn", "app.main:app", "--host", host, "--port", "8000"],
+sys.exit(subprocess.run([str(python), "-m", "uvicorn", "app.main:app", "--host", host, "--port", "8000", *env_file],
                         cwd=ROOT / "api", env={**os.environ, "DEMO_MODE": "1"}).returncode)

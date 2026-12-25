@@ -53,13 +53,16 @@ The plant also has an **RMC desk** tab: decisions waiting, stock, fleet, quality
 
 Press **Drive itself** to watch the pour run, act at each stage yourself, or use **Fill in up to here** to jump ahead. The builder and plant logins share the pour only in the same browser: sign out and sign in as the other.
 
-**Ask AI:** the supplier, order, buying, dispatch, quality and lab screens can ask a local model through [Ollama](https://ollama.com) for a suggestion with its evidence and risks. The other figures and **Drive itself** follow fixed rules. Nothing happens until a person presses the button, and the model can be wrong. Install Ollama, then:
+**Ask AI:** the supplier, order, buying, dispatch, quality and lab screens can ask an AI model for a suggestion with its evidence and risks. The other figures and **Drive itself** follow fixed rules. Nothing happens until a person presses the button, and the model can be wrong. Choose one:
+
+- **Gemini (online):** create a key in [Google AI Studio](https://aistudio.google.com/apikey), copy [.env.example](.env.example) to `.env` in the project folder, fill in `GEMINI_API_KEY`, and restart `python run_demo.py`. The figures on that screen are sent to Google. The app asks Google not to store the request; on the free tier Google may still use the content to improve its products.
+- **[Ollama](https://ollama.com) (on your computer):** leave `GEMINI_API_KEY` empty and pull the model. Nothing leaves your computer. The first answer takes longer while the model loads.
 
 ```powershell
 ollama pull qwen3.5:9b
 ```
 
-The first answer takes longer while the model loads. Without Ollama, the screens work and say that AI is unavailable. Hosted deploys (the Dockerfile and `render.yaml`) have no Ollama.
+When a Gemini key is set, only Gemini is used. Each answer shows the model that gave it. Without either, the screens work and say that AI is unavailable.
 
 ## Quick start
 
@@ -144,7 +147,7 @@ Use `--lan` only on a network you trust, since the demo password is public.
 
 ## Configuration
 
-Set these as environment variables. [.env.example](.env.example) lists them; the app does not read a `.env` file itself.
+Set these as environment variables. [.env.example](.env.example) lists them. `python run_demo.py` also reads a `.env` file in the project folder; git ignores that file, so keep keys there and nowhere else. A hosted copy needs them in the host's settings.
 
 | Variable | Purpose |
 | --- | --- |
@@ -153,6 +156,8 @@ Set these as environment variables. [.env.example](.env.example) lists them; the
 | `SECRET_KEY` | Signs logins; 32+ characters, required outside demo mode |
 | `SEED_PASSWORD` | Password for the first users, required outside demo mode |
 | `TELEGRAM_BOT_TOKEN` | Turns on Telegram alerts |
+| `GEMINI_API_KEY` | Turns on Gemini for **Ask AI**; without it Ollama is used |
+| `GEMINI_MODEL` | Gemini model; default `gemini-helium` |
 | `OLLAMA_URL` | Ollama server for **Ask AI**; default `http://127.0.0.1:11434` |
 | `OLLAMA_MODEL` | Model for **Ask AI**; default `qwen3.5:9b` |
 
@@ -161,6 +166,8 @@ Set these as environment variables. [.env.example](.env.example) lists them; the
 ## Deploy
 
 The [Dockerfile](Dockerfile) serves the app and API from one container, and [render.yaml](render.yaml) describes it for Render. Check hosting costs before creating anything.
+
+A hosted copy has no Ollama, so **Ask AI** needs `GEMINI_API_KEY` there. In demo mode anyone who knows the public password can use up that key's quota.
 
 `render.yaml` turns demo mode **on**. Before real use:
 
@@ -199,14 +206,14 @@ The screens themselves have no automated tests.
 | `api/app/ledger.py` | Hash chain |
 | `api/app/db.py` | Storage and alerts |
 | `api/app/main.py` | HTTP API and static files |
-| `api/app/ai.py` | **Ask AI**: prompts, Ollama call, answer checks |
+| `api/app/ai.py` | **Ask AI**: prompts, Gemini and Ollama calls, answer checks |
 | `web/src/` | React dashboard and phone screens |
 | `web/src/life/` | **Live process** and **RMC desk**; `store.js` is the simulation |
 | `sim/` | Plant and GPS simulator, sample CSV |
 | `docs/` | Original blueprint |
 | `.plans/` | Product spec and build notes |
 
-**Stack:** FastAPI, PostgreSQL, React, Vite, three.js, Remotion, Ollama.
+**Stack:** FastAPI, PostgreSQL, React, Vite, three.js, Remotion, Gemini or Ollama.
 
 The **Whole journey** animation uses [Remotion](https://www.remotion.dev/docs/license), which needs a paid licence for companies above a small team size. Check its terms before commercial use.
 
